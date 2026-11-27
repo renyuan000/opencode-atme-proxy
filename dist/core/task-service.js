@@ -430,7 +430,7 @@ export class TaskService {
         const group = input.task.chatName?.trim() ||
             (await this.options.chatLabelFor?.(input.task.chatId))?.trim() ||
             "群";
-        if (this.options.sendOwnerNotification) {
+        if (this.options.sendOwnerNotification || this.options.sendOwnerNotificationResult) {
             const view = {
                 title: `${input.title} · ${group}`,
                 headerMeta: { right: input.task.state },
@@ -448,8 +448,15 @@ export class TaskService {
                 actions: input.actions,
             };
             try {
-                if (await this.options.sendOwnerNotification(view))
+                const result = this.options.sendOwnerNotificationResult
+                    ? await this.options.sendOwnerNotificationResult(view)
+                    : { ok: await this.options.sendOwnerNotification(view) };
+                if (result.ok) {
+                    if (result.messageId) {
+                        await this.options.linkTaskMessage?.(input.task.chatId, result.messageId, input.task.id);
+                    }
                     return;
+                }
             }
             catch {
                 // fall through to text
