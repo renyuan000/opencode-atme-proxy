@@ -3663,6 +3663,9 @@ export class ProxyRuntime {
     if (action.action === "candidate_analyze" || action.action === "candidate_skip") {
       return this.onCandidateAction(action);
     }
+    if (action.action === "task_reanalyze" || action.action === "task_archive") {
+      return this.onTaskNoticeAction(action);
+    }
     if (action.action === "permission_allow" || action.action === "permission_deny") {
       if (action.actor.id !== this.ownerOpenId()) return { ok: false, toast: "无权操作" };
       const allow = action.action === "permission_allow";
@@ -3680,6 +3683,43 @@ export class ProxyRuntime {
       return { ok: true, toast: result, ...(card?.kind === "card" ? { card: card.card } : {}) };
     }
     return this.approvalService.onAction(action);
+  }
+
+  private async onTaskNoticeAction(action: PlatformAction): Promise<PlatformActionResult> {
+    if (!(await this.approvalService.isAuthorizedActor(action.actor))) {
+      return { ok: false, toast: "无权操作" };
+    }
+    const task = await this.tasks.get(action.taskId);
+    if (!task) return { ok: false, toast: "任务不存在或已清理" };
+    if (action.action === "task_archive") {
+      task.archivedAt = Date.now();
+      task.archivedReason = "owner_reminder_archive";
+      task.updatedAt = Date.now();
+      await this.tasks.save(task);
+      this.pending.deleteForTask(task.id);
+      await this.pending.flush();
+      await this.audit.append({
+        actor: action.actor,
+        action: "task_reminder_archived",
+        taskId: task.id,
+        details: { reason: "owner_reminder_archive" },
+      });
+      return { ok: true, toast: "已归档并停止提醒；任务和审计仍保留" };
+    }
+    if (task.state === "analyzing") return { ok: true, toast: "该任务正在分析中" };
+    if (!["candidate", "needs_info", "awaiting_approval", "failed", "expired"].includes(task.state)) {
+      return { ok: false, toast: `当前状态不能重新分析：${task.state}` };
+    }
+    this.pending.deleteForTask(task.id);
+    await this.pending.flush();
+    const reply = await this.analyzePendingTask(task.id);
+    await this.audit.append({
+      actor: action.actor,
+      action: "task_reminder_reanalyze_requested",
+      taskId: task.id,
+      details: { via: "card" },
+    });
+    return { ok: true, toast: reply };
   }
 
   private async onCandidateAction(action: PlatformAction): Promise<PlatformActionResult> {

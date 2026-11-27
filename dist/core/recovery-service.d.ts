@@ -44,6 +44,7 @@ export declare class RecoveryService {
     private resolveMessageLink;
     recoverOnStartup(): Promise<void>;
     private pullStartupWindow;
+    private resolveOwnerTaskLink;
     private sendPendingTaskNotices;
     private sendTaskNotice;
     private resumeOpenTasks;

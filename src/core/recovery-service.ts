@@ -157,6 +157,16 @@ export class RecoveryService {
     }
   }
 
+  private async resolveOwnerTaskLink(task: TaskRecord): Promise<string | undefined> {
+    const messageId = task.approvalMessageId ?? task.candidateMessageId;
+    if (!messageId) return undefined;
+    try {
+      return await this.options.messageLinkFor?.(task.chatId, messageId);
+    } catch {
+      return undefined;
+    }
+  }
+
   private async sendPendingTaskNotices(
     title: string,
     notices: PendingTaskNotice[],
@@ -183,10 +193,14 @@ export class RecoveryService {
       const sections = await Promise.all(
         group.notices.map(async (notice) => {
           const noticeLink = await this.resolveMessageLink(notice.task);
+          const ownerLink = await this.resolveOwnerTaskLink(notice.task);
           return {
             title: notice.task.title,
             meta: notice.task.state,
-            detail: `来源：${notice.chatLabel} / ${notice.senderLabel}`,
+            detail: [
+              `来源：${notice.chatLabel} / ${notice.senderLabel}`,
+              ...(ownerLink ? [`[打开私聊原卡](${ownerLink})`] : []),
+            ].join("\n"),
             ...(noticeLink ? { link: { label: "查看原消息", url: noticeLink } } : {}),
           };
         }),
@@ -210,6 +224,10 @@ export class RecoveryService {
           sections,
           link,
           footer,
+          actions: group.notices.flatMap((notice) => [
+            { label: "重新分析", action: "task_reanalyze", taskId: notice.task.id },
+            { label: "归档/不再提醒", action: "task_archive", taskId: notice.task.id },
+          ]),
         });
       } else {
         await this.options.sendToOwner(text);
@@ -225,6 +243,7 @@ export class RecoveryService {
     labels: { chatLabel: string; senderLabel: string },
   ): Promise<void> {
     const messageLink = await this.resolveMessageLink(task);
+    const ownerLink = await this.resolveOwnerTaskLink(task);
     const link = {
       label: messageLink ? "打开原消息" : "打开群聊",
       url:
@@ -246,12 +265,19 @@ export class RecoveryService {
           {
             title: task.title,
             meta: task.state,
-            detail: `来源：${labels.chatLabel} / ${labels.senderLabel}`,
+            detail: [
+              `来源：${labels.chatLabel} / ${labels.senderLabel}`,
+              ...(ownerLink ? [`[打开私聊原卡](${ownerLink})`] : []),
+            ].join("\n"),
             ...(messageLink ? { link: { label: "查看原消息", url: messageLink } } : {}),
           },
         ],
         link,
         footer,
+        actions: [
+          { label: "重新分析", action: "task_reanalyze", taskId: task.id },
+          { label: "归档/不再提醒", action: "task_archive", taskId: task.id },
+        ],
       });
     } else {
       await this.options.sendToOwner(text);
@@ -336,7 +362,7 @@ export class RecoveryService {
       await this.sendPendingTaskNotices(
         "未完成任务提醒",
         pendingNotices,
-        "请在原审批卡或群里处理。",
+        "可直接点「重新分析」或「归档/不再提醒」；归档不会删除任务和审计。",
       );
     }
     this.options.logger.info("task resume finished", { resumed, interrupted });

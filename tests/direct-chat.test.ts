@@ -529,3 +529,37 @@ test("owner can start task analysis from a quoted group message", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("unfinished-task card actions archive or restart a task", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-dm-"));
+  try {
+    const adapter = new Adapter();
+    const runtime = new ProxyRuntime({ platform: adapter, bridge: new Bridge(), loaded: config(dir) });
+    await runtime.start();
+    const anyRuntime = runtime as any;
+    const task = candidateTask("task_reminder");
+    task.state = "needs_info";
+    task.approvalMessageId = "m-approval";
+    await anyRuntime.tasks.save(task);
+    anyRuntime.taskService.analyzeTask = async () => {};
+    const action = {
+      platform: "feishu",
+      actionId: "r1",
+      taskId: "task_reminder",
+      action: "task_reanalyze",
+      actor: { platform: "feishu", id: "owner" },
+    };
+    const reanalyzed = await anyRuntime.onAction(action);
+    assert.equal(reanalyzed.ok, true);
+    assert.equal((await anyRuntime.tasks.get("task_reminder"))?.state, "analyzing");
+    const task2 = candidateTask("task_archive");
+    task2.state = "needs_info";
+    await anyRuntime.tasks.save(task2);
+    const archived = await anyRuntime.onAction({ ...action, actionId: "r2", taskId: "task_archive", action: "task_archive" });
+    assert.equal(archived.ok, true);
+    assert.ok((await anyRuntime.tasks.get("task_archive"))?.archivedAt);
+    await runtime.stop();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

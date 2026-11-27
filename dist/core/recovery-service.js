@@ -118,6 +118,17 @@ export class RecoveryService {
             }
         }
     }
+    async resolveOwnerTaskLink(task) {
+        const messageId = task.approvalMessageId ?? task.candidateMessageId;
+        if (!messageId)
+            return undefined;
+        try {
+            return await this.options.messageLinkFor?.(task.chatId, messageId);
+        }
+        catch {
+            return undefined;
+        }
+    }
     async sendPendingTaskNotices(title, notices, footer) {
         const groups = new Map();
         for (const notice of notices) {
@@ -139,10 +150,14 @@ export class RecoveryService {
             };
             const sections = await Promise.all(group.notices.map(async (notice) => {
                 const noticeLink = await this.resolveMessageLink(notice.task);
+                const ownerLink = await this.resolveOwnerTaskLink(notice.task);
                 return {
                     title: notice.task.title,
                     meta: notice.task.state,
-                    detail: `来源：${notice.chatLabel} / ${notice.senderLabel}`,
+                    detail: [
+                        `来源：${notice.chatLabel} / ${notice.senderLabel}`,
+                        ...(ownerLink ? [`[打开私聊原卡](${ownerLink})`] : []),
+                    ].join("\n"),
                     ...(noticeLink ? { link: { label: "查看原消息", url: noticeLink } } : {}),
                 };
             }));
@@ -165,6 +180,10 @@ export class RecoveryService {
                     sections,
                     link,
                     footer,
+                    actions: group.notices.flatMap((notice) => [
+                        { label: "重新分析", action: "task_reanalyze", taskId: notice.task.id },
+                        { label: "归档/不再提醒", action: "task_archive", taskId: notice.task.id },
+                    ]),
                 });
             }
             else {
@@ -174,6 +193,7 @@ export class RecoveryService {
     }
     async sendTaskNotice(title, subtitle, task, footer, labels) {
         const messageLink = await this.resolveMessageLink(task);
+        const ownerLink = await this.resolveOwnerTaskLink(task);
         const link = {
             label: messageLink ? "打开原消息" : "打开群聊",
             url: messageLink ??
@@ -194,12 +214,19 @@ export class RecoveryService {
                     {
                         title: task.title,
                         meta: task.state,
-                        detail: `来源：${labels.chatLabel} / ${labels.senderLabel}`,
+                        detail: [
+                            `来源：${labels.chatLabel} / ${labels.senderLabel}`,
+                            ...(ownerLink ? [`[打开私聊原卡](${ownerLink})`] : []),
+                        ].join("\n"),
                         ...(messageLink ? { link: { label: "查看原消息", url: messageLink } } : {}),
                     },
                 ],
                 link,
                 footer,
+                actions: [
+                    { label: "重新分析", action: "task_reanalyze", taskId: task.id },
+                    { label: "归档/不再提醒", action: "task_archive", taskId: task.id },
+                ],
             });
         }
         else {
@@ -275,7 +302,7 @@ export class RecoveryService {
             }
         }
         if (pendingNotices.length > 0) {
-            await this.sendPendingTaskNotices("未完成任务提醒", pendingNotices, "请在原审批卡或群里处理。");
+            await this.sendPendingTaskNotices("未完成任务提醒", pendingNotices, "可直接点「重新分析」或「归档/不再提醒」；归档不会删除任务和审计。");
         }
         this.options.logger.info("task resume finished", { resumed, interrupted });
         if (resumed > 0 || interrupted > 0) {

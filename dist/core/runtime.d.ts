@@ -192,6 +192,7 @@ export declare class ProxyRuntime {
     private onReconnected;
     private sweepExpiredApprovals;
     private onAction;
+    private onTaskNoticeAction;
     private onCandidateAction;
     private approveReply;
     private latestAnalysis;
