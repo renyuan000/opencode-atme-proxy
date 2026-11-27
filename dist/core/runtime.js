@@ -2150,8 +2150,9 @@ export class ProxyRuntime {
                         { label: "删除", action: "task_delete_request", taskId: task.id, type: "danger" },
                     ],
                 });
-                if (rendered?.kind === "card") {
-                    await this.options.platform.send({ kind: "user", userId: this.ownerOpenId() ?? "" }, rendered).catch((error) => {
+                const ownerId = this.ownerOpenId();
+                if (rendered?.kind === "card" && ownerId) {
+                    await this.options.platform.send({ kind: "user", userId: ownerId }, rendered).catch((error) => {
                         this.logger.warn("task stall card failed", { error: toErrorMessage(error) });
                     });
                 }
