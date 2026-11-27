@@ -45,7 +45,9 @@ export class TaskStateDb {
         purged_at INTEGER NOT NULL,
         reason TEXT NOT NULL,
         source_message_ids TEXT,
-        source_url TEXT
+        source_url TEXT,
+        data TEXT,
+        card_message_ids TEXT
       );
       CREATE INDEX IF NOT EXISTS idx_task_tombstones_chat
         ON task_tombstones(chat_id, purged_at);
@@ -129,6 +131,10 @@ export class TaskStateDb {
             this.db.exec("ALTER TABLE task_tombstones ADD COLUMN source_message_ids TEXT");
         if (!columns.has("source_url"))
             this.db.exec("ALTER TABLE task_tombstones ADD COLUMN source_url TEXT");
+        if (!columns.has("data"))
+            this.db.exec("ALTER TABLE task_tombstones ADD COLUMN data TEXT");
+        if (!columns.has("card_message_ids"))
+            this.db.exec("ALTER TABLE task_tombstones ADD COLUMN card_message_ids TEXT");
     }
     ensureTaskColumns() {
         const columns = new Set(this.db.prepare("PRAGMA table_info(tasks)").all().map((row) => row.name));
@@ -401,7 +407,7 @@ export class TaskStateDb {
             .prepare("INSERT OR IGNORE INTO task_events(event_id, chat_id, task_id, type, at, payload) VALUES (?, ?, ?, ?, ?, ?)")
             .run(event.eventId, event.chatId ?? this.chatId, event.taskId, event.type, event.at, event.payload ? JSON.stringify(event.payload) : null);
     }
-    purgeTaskIds(taskIds, reason = "owner_delete") {
+    purgeTaskIds(taskIds, reason = "owner_delete", extraCardMessageIds = []) {
         const unique = [...new Set(taskIds.filter(Boolean))];
         if (unique.length === 0)
             return [];
@@ -426,7 +432,13 @@ export class TaskStateDb {
                 const sourceMessageIds = Array.isArray(data.messageIds)
                     ? data.messageIds.filter((value) => typeof value === "string")
                     : [];
-                this.db.prepare("INSERT OR REPLACE INTO task_tombstones(task_id, chat_id, title, state, created_at, archived_at, purged_at, reason, source_message_ids, source_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(row.task_id, this.chatId, typeof data.title === "string" ? data.title : "", state, typeof data.createdAt === "number" ? data.createdAt : 0, row.archived_at ?? null, now, reason, JSON.stringify(sourceMessageIds), typeof data.messageLink === "string" ? data.messageLink : null);
+                const cardMessageIds = [
+                    ...extraCardMessageIds,
+                    ...(this.db.prepare("SELECT card_message_id FROM task_notifications WHERE task_id = ?").all(row.task_id)
+                        .map((item) => item.card_message_id)
+                        .filter((value) => Boolean(value))),
+                ];
+                this.db.prepare("INSERT OR REPLACE INTO task_tombstones(task_id, chat_id, title, state, created_at, archived_at, purged_at, reason, source_message_ids, source_url, data, card_message_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(row.task_id, this.chatId, typeof data.title === "string" ? data.title : "", state, typeof data.createdAt === "number" ? data.createdAt : 0, row.archived_at ?? null, now, reason, JSON.stringify(sourceMessageIds), typeof data.messageLink === "string" ? data.messageLink : null, row.data, JSON.stringify([...new Set(cardMessageIds)]));
                 this.db.prepare("INSERT OR IGNORE INTO task_events(event_id, chat_id, task_id, type, at, payload) VALUES (?, ?, ?, ?, ?, ?)").run(`purge_${row.task_id}_${now}`, this.chatId, row.task_id, "task.purged", now, JSON.stringify({ state, reason, title: typeof data.title === "string" ? data.title : "" }));
                 this.db.prepare("DELETE FROM task_links WHERE chat_id = ? AND task_id = ?").run(this.chatId, row.task_id);
                 this.db.prepare("DELETE FROM task_notifications WHERE task_id = ?").run(row.task_id);
@@ -476,7 +488,10 @@ export class TaskStateDb {
                     ? data.messageIds.filter((value) => typeof value === "string")
                     : [];
                 const sourceUrl = typeof data.messageLink === "string" ? data.messageLink : null;
-                this.db.prepare("INSERT OR REPLACE INTO task_tombstones(task_id, chat_id, title, state, created_at, archived_at, purged_at, reason, source_message_ids, source_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(row.task_id, this.chatId, title, state, createdAt, row.archived_at ?? null, now, row.archived_at ? "archived_ttl" : "state_ttl", JSON.stringify(sourceMessageIds), sourceUrl);
+                const cardMessageIds = this.db.prepare("SELECT card_message_id FROM task_notifications WHERE task_id = ?").all(row.task_id)
+                    .map((item) => item.card_message_id)
+                    .filter((value) => Boolean(value));
+                this.db.prepare("INSERT OR REPLACE INTO task_tombstones(task_id, chat_id, title, state, created_at, archived_at, purged_at, reason, source_message_ids, source_url, data, card_message_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(row.task_id, this.chatId, title, state, createdAt, row.archived_at ?? null, now, row.archived_at ? "archived_ttl" : "state_ttl", JSON.stringify(sourceMessageIds), sourceUrl, row.data, JSON.stringify(cardMessageIds));
                 this.db.prepare("INSERT OR IGNORE INTO task_events(event_id, chat_id, task_id, type, at, payload) VALUES (?, ?, ?, ?, ?, ?)").run(`purge_${row.task_id}_${now}`, this.chatId, row.task_id, "task.purged", now, JSON.stringify({ state, title }));
                 this.db.prepare("DELETE FROM task_links WHERE chat_id = ? AND task_id = ?").run(this.chatId, row.task_id);
                 this.db.prepare("DELETE FROM task_notifications WHERE task_id = ?").run(row.task_id);
@@ -488,6 +503,23 @@ export class TaskStateDb {
         });
         transaction();
         return purged;
+    }
+    findTombstoneByMessage(messageId) {
+        if (!messageId)
+            return undefined;
+        const rows = this.db.prepare("SELECT * FROM task_tombstones WHERE chat_id = ?").all(this.chatId);
+        for (const row of rows) {
+            const source = parseIdList(row.source_message_ids);
+            const cards = parseIdList(row.card_message_ids);
+            if (!source.includes(messageId) && !cards.includes(messageId))
+                continue;
+            return mapTombstone(row);
+        }
+        return undefined;
+    }
+    findTombstoneByTask(taskId) {
+        const row = this.db.prepare("SELECT * FROM task_tombstones WHERE task_id = ?").get(taskId);
+        return row ? mapTombstone(row) : undefined;
     }
     cleanupTombstones(days) {
         const cutoff = Date.now() - days * 86_400_000;
@@ -513,5 +545,32 @@ export class TaskStateDb {
     close() {
         this.db.close();
     }
+}
+function parseIdList(value) {
+    if (typeof value !== "string")
+        return [];
+    try {
+        const parsed = JSON.parse(value);
+        return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
+    }
+    catch {
+        return [];
+    }
+}
+function mapTombstone(row) {
+    return {
+        taskId: String(row.task_id ?? ""),
+        chatId: String(row.chat_id ?? ""),
+        title: String(row.title ?? ""),
+        ...(typeof row.state === "string" ? { state: row.state } : {}),
+        ...(typeof row.created_at === "number" ? { createdAt: row.created_at } : {}),
+        ...(typeof row.archived_at === "number" ? { archivedAt: row.archived_at } : {}),
+        purgedAt: Number(row.purged_at ?? 0),
+        reason: String(row.reason ?? ""),
+        sourceMessageIds: parseIdList(row.source_message_ids),
+        ...(typeof row.source_url === "string" ? { sourceUrl: row.source_url } : {}),
+        cardMessageIds: parseIdList(row.card_message_ids),
+        ...(typeof row.data === "string" ? { data: row.data } : {}),
+    };
 }
 //# sourceMappingURL=task-state-db.js.map

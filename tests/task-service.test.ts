@@ -74,7 +74,7 @@ test("candidate card resolves group and sender without active reminders", async 
   assert.match(view.link?.url ?? "", /position=99/);
   assert.deepEqual(
     view.actions?.map((item) => item.action),
-    ["candidate_analyze", "candidate_skip"],
+    ["candidate_analyze", "candidate_skip", "task_delete_request"],
   );
   assert.equal(view.actions?.[0]?.taskId, task.id);
   assert.equal(saved.get(task.id)?.chatName, "产品-资产测绘");
@@ -251,5 +251,9 @@ test("task action notices include reanalyze and archive buttons", async () => {
   });
   assert.ok(view);
   assert.equal(view.title, "任务分析失败 · 群");
-  assert.deepEqual(view.actions?.map((item) => item.action), ["task_reanalyze", "task_archive"]);
+  assert.deepEqual(view.actions?.map((item) => item.action), [
+    "task_reanalyze",
+    "task_archive",
+    "task_delete_request",
+  ]);
 });

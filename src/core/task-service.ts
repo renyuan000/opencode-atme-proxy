@@ -474,6 +474,7 @@ export class TaskService {
           actions: [
             { label: "开始分析", action: "candidate_analyze", taskId: task.id, type: "primary" },
             { label: "暂不分析", action: "candidate_skip", taskId: task.id },
+            { label: "删除", action: "task_delete_request", taskId: task.id, type: "danger" },
           ],
         });
         if (result.messageId) {
@@ -510,6 +511,7 @@ export class TaskService {
           actions: [
             { label: "开始分析", action: "candidate_analyze", taskId: task.id, type: "primary" },
             { label: "暂不分析", action: "candidate_skip", taskId: task.id },
+            { label: "删除", action: "task_delete_request", taskId: task.id, type: "danger" },
           ],
         });
       } else {
@@ -556,7 +558,10 @@ export class TaskService {
           },
         ],
         footer: `${input.footer}\n任务ID：${input.task.id}`,
-        actions: input.actions,
+        actions: [
+          ...input.actions,
+          { label: "删除", action: "task_delete_request", taskId: input.task.id, type: "danger" },
+        ],
       };
       try {
         const result = this.options.sendOwnerNotificationResult

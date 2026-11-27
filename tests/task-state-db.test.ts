@@ -101,3 +101,42 @@ test("purges aged candidate tasks without touching active tasks", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("purge keeps a restorable task tombstone with source and card links", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-task-tombstone-"));
+  try {
+    const db = new TaskStateDb(join(dir, "cache", "state.db"), "chat");
+    const data = JSON.stringify({
+      id: "task_delete",
+      chatId: "chat",
+      title: "可恢复任务",
+      state: "needs_info",
+      messageIds: ["om_source"],
+      messageLink: "https://applink.feishu.cn/client/chat/open?openChatId=chat&position=7",
+      dedupKey: "dedup_delete",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+    db.saveTaskWithLinks("task_delete", data, Date.now(), "dedup_delete", ["om_source"]);
+    db.recordNotification({
+      taskId: "task_delete",
+      chatId: "chat",
+      kind: "candidate",
+      title: "候选",
+      summary: "summary",
+      cardMessageId: "om_old_card",
+    });
+    assert.deepEqual(db.purgeTaskIds(["task_delete"], "test", ["om_delete_card"]), ["task_delete"]);
+    const byCard = db.findTombstoneByMessage("om_delete_card");
+    const bySource = db.findTombstoneByMessage("om_source");
+    assert.ok(byCard);
+    assert.equal(byCard?.data, data);
+    assert.deepEqual(byCard?.sourceMessageIds, ["om_source"]);
+    assert.ok(byCard?.cardMessageIds.includes("om_old_card"));
+    assert.ok(byCard?.cardMessageIds.includes("om_delete_card"));
+    assert.equal(bySource?.taskId, "task_delete");
+    db.close();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

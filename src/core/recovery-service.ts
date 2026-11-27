@@ -227,6 +227,7 @@ export class RecoveryService {
           actions: group.notices.flatMap((notice) => [
             { label: "重新分析", action: "task_reanalyze", taskId: notice.task.id },
             { label: "归档/不再提醒", action: "task_archive", taskId: notice.task.id },
+            { label: "删除", action: "task_delete_request", taskId: notice.task.id, type: "danger" },
           ]),
         });
       } else {
@@ -277,6 +278,7 @@ export class RecoveryService {
         actions: [
           { label: "重新分析", action: "task_reanalyze", taskId: task.id },
           { label: "归档/不再提醒", action: "task_archive", taskId: task.id },
+          { label: "删除", action: "task_delete_request", taskId: task.id, type: "danger" },
         ],
       });
     } else {

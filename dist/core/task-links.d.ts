@@ -1,6 +1,6 @@
 import type { GroupStateLayout } from "./group-state.js";
 import type { Logger } from "./logger.js";
-import { TaskStateDb, type TaskNotification, type TaskRun } from "./task-state-db.js";
+import { TaskStateDb, type TaskNotification, type TaskRun, type TaskTombstoneRecord } from "./task-state-db.js";
 interface TaskLinkFile {
     version: 1;
     byMessage: Record<string, string>;
@@ -71,10 +71,12 @@ export declare class ScopedTaskLinks {
         role: string;
     }>;
     flush(): Promise<void>;
-    purgeTaskIds(taskIds: string[], reason?: string): Array<{
+    purgeTaskIds(taskIds: string[], reason?: string, extraCardMessageIds?: string[]): Array<{
         chatId: string;
         taskId: string;
     }>;
+    findTombstoneByMessageAny(messageId: string): TaskTombstoneRecord | undefined;
+    findTombstoneByTask(taskId: string): TaskTombstoneRecord | undefined;
     purgeTasks(input: {
         candidateDays: number;
         needsInfoDays: number;

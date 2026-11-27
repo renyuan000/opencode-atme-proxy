@@ -28,7 +28,10 @@ export class ExecutionService {
                         },
                     ],
                     footer: `${input.footer}\n任务ID：${input.task.id}`,
-                    actions: input.actions,
+                    actions: [
+                        ...input.actions,
+                        { label: "删除", action: "task_delete_request", taskId: input.task.id, type: "danger" },
+                    ],
                 });
                 if (sent)
                     return;

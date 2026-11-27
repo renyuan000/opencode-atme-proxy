@@ -147,8 +147,24 @@ export class ScopedTaskLinks {
         return [...this.stores.entries()].flatMap(([chatId, store]) => store.findByTask(taskId).map((item) => ({ chatId, ...item })));
     }
     async flush() { }
-    purgeTaskIds(taskIds, reason = "owner_delete") {
-        return [...this.stores.entries()].flatMap(([chatId, store]) => store.purgeTaskIds(taskIds, reason).map((taskId) => ({ chatId, taskId })));
+    purgeTaskIds(taskIds, reason = "owner_delete", extraCardMessageIds = []) {
+        return [...this.stores.entries()].flatMap(([chatId, store]) => store.purgeTaskIds(taskIds, reason, extraCardMessageIds).map((taskId) => ({ chatId, taskId })));
+    }
+    findTombstoneByMessageAny(messageId) {
+        for (const store of this.stores.values()) {
+            const tombstone = store.findTombstoneByMessage(messageId);
+            if (tombstone)
+                return tombstone;
+        }
+        return undefined;
+    }
+    findTombstoneByTask(taskId) {
+        for (const store of this.stores.values()) {
+            const tombstone = store.findTombstoneByTask(taskId);
+            if (tombstone)
+                return tombstone;
+        }
+        return undefined;
     }
     purgeTasks(input) {
         return [...this.stores.entries()].flatMap(([chatId, store]) => store.purgeTasks(input).map((taskId) => ({ chatId, taskId })));

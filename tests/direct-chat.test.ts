@@ -563,3 +563,31 @@ test("unfinished-task card actions archive or restart a task", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("replying to a deleted task card restores it from the tombstone", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-dm-"));
+  try {
+    const adapter = new Adapter();
+    const runtime = new ProxyRuntime({ platform: adapter, bridge: new Bridge(), loaded: config(dir) });
+    await runtime.start();
+    const anyRuntime = runtime as any;
+    const task = candidateTask("task_restore");
+    await anyRuntime.tasks.save(task);
+    await anyRuntime.taskLinks.linkMessage("p2p", "m-card", task.id);
+    await anyRuntime.taskLinks.linkMessage("p2p", "m-source", task.id);
+    await anyRuntime.taskLinks.purgeTaskIds([task.id], "test_delete", ["m-card"]);
+    assert.equal(await anyRuntime.tasks.get(task.id), undefined);
+    anyRuntime.analyzeTask = async () => {};
+    const handled = await anyRuntime.handleTaskSupplement({
+      ...dm("m-after", "owner", "这个还是有关系，分析一下"),
+      replyToMessageId: "m-card",
+    });
+    assert.equal(handled, true);
+    const restored = await anyRuntime.tasks.get(task.id);
+    assert.equal(restored?.state, "analyzing");
+    assert.equal(anyRuntime.taskLinks.findByMessageAny("m-source"), task.id);
+    await runtime.stop();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

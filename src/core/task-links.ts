@@ -4,7 +4,7 @@ import type { GroupStateLayout } from "./group-state.js";
 import type { Logger } from "./logger.js";
 import { createLogger } from "./logger.js";
 import { readJsonFile, toErrorMessage, writeJsonAtomic } from "./util.js";
-import { TaskStateDb, type TaskNotification, type TaskRun } from "./task-state-db.js";
+import { TaskStateDb, type TaskNotification, type TaskRun, type TaskTombstoneRecord } from "./task-state-db.js";
 
 interface TaskLinkFile {
   version: 1;
@@ -191,10 +191,30 @@ export class ScopedTaskLinks {
 
   async flush(): Promise<void> {}
 
-  purgeTaskIds(taskIds: string[], reason = "owner_delete"): Array<{ chatId: string; taskId: string }> {
+  purgeTaskIds(
+    taskIds: string[],
+    reason = "owner_delete",
+    extraCardMessageIds: string[] = [],
+  ): Array<{ chatId: string; taskId: string }> {
     return [...this.stores.entries()].flatMap(([chatId, store]) =>
-      store.purgeTaskIds(taskIds, reason).map((taskId) => ({ chatId, taskId })),
+      store.purgeTaskIds(taskIds, reason, extraCardMessageIds).map((taskId) => ({ chatId, taskId })),
     );
+  }
+
+  findTombstoneByMessageAny(messageId: string): TaskTombstoneRecord | undefined {
+    for (const store of this.stores.values()) {
+      const tombstone = store.findTombstoneByMessage(messageId);
+      if (tombstone) return tombstone;
+    }
+    return undefined;
+  }
+
+  findTombstoneByTask(taskId: string): TaskTombstoneRecord | undefined {
+    for (const store of this.stores.values()) {
+      const tombstone = store.findTombstoneByTask(taskId);
+      if (tombstone) return tombstone;
+    }
+    return undefined;
   }
 
   purgeTasks(input: {

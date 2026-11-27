@@ -179,6 +179,7 @@ export declare class ProxyRuntime {
     private applyBurstGrouping;
     private handleMessage;
     private handleBotMention;
+    private restoreTombstone;
     private resolveTaskFromMessage;
     private handleGroupTaskIntent;
     private handleMeMention;

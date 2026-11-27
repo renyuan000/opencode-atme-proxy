@@ -24,6 +24,20 @@ export interface TaskNotification {
     sourceUrl?: string;
     createdAt: number;
 }
+export interface TaskTombstoneRecord {
+    taskId: string;
+    chatId: string;
+    title: string;
+    state?: string;
+    createdAt?: number;
+    archivedAt?: number;
+    purgedAt: number;
+    reason: string;
+    sourceMessageIds: string[];
+    sourceUrl?: string;
+    cardMessageIds: string[];
+    data?: string;
+}
 export declare class TaskStateDb {
     private readonly path;
     private readonly chatId;
@@ -80,7 +94,7 @@ export declare class TaskStateDb {
     saveTaskWithLinks(taskId: string, data: string, updatedAt: number, dedupKey: string, messageIds: string[]): void;
     linkMessageAndTask(messageId: string, taskId: string, data: string, updatedAt: number, dedupKey: string): void;
     publish(event: TaskEvent): void;
-    purgeTaskIds(taskIds: string[], reason?: string): string[];
+    purgeTaskIds(taskIds: string[], reason?: string, extraCardMessageIds?: string[]): string[];
     purgeTasks(input: {
         candidateDays: number;
         needsInfoDays: number;
@@ -88,6 +102,8 @@ export declare class TaskStateDb {
         terminalDays: number;
         archivedDays: number;
     }): string[];
+    findTombstoneByMessage(messageId: string): TaskTombstoneRecord | undefined;
+    findTombstoneByTask(taskId: string): TaskTombstoneRecord | undefined;
     cleanupTombstones(days: number): number;
     cleanup(input: {
         linkDays: number;

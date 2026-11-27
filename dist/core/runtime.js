@@ -2342,8 +2342,8 @@ export class ProxyRuntime {
         }
         return this.purgeTaskIds(ids, "owner_command");
     }
-    async purgeTaskIds(ids, reason) {
-        const purged = this.taskLinks.purgeTaskIds(ids, reason);
+    async purgeTaskIds(ids, reason, cardMessageIds = []) {
+        const purged = this.taskLinks.purgeTaskIds(ids, reason, cardMessageIds);
         for (const item of purged) {
             this.tasks.forgetTask(item.chatId, item.taskId);
             this.pending.deleteForTask(item.taskId);
@@ -2718,6 +2718,11 @@ export class ProxyRuntime {
                 });
             }
         }
+        if (!task && replyTo) {
+            const tombstone = this.taskLinks.findTombstoneByMessageAny(replyTo);
+            if (tombstone)
+                task = await this.restoreTombstone(tombstone);
+        }
         if (!task)
             return false;
         const state = await this.taskService.appendSupplement(task, message);
@@ -3043,11 +3048,60 @@ export class ProxyRuntime {
             return;
         return this.botMentionFlow.handle(message, signal);
     }
+    async restoreTombstone(tombstone) {
+        let task;
+        if (tombstone.data) {
+            try {
+                task = JSON.parse(tombstone.data);
+            }
+            catch {
+                task = undefined;
+            }
+        }
+        const now = Date.now();
+        task ??= {
+            id: tombstone.taskId,
+            platform: "feishu",
+            chatId: tombstone.chatId,
+            messageIds: tombstone.sourceMessageIds,
+            ...(tombstone.sourceUrl ? { messageLink: tombstone.sourceUrl } : {}),
+            source: "group_scan",
+            requester: { platform: "feishu", id: this.ownerOpenId() ?? "owner" },
+            title: tombstone.title || "已恢复任务",
+            excerpt: "",
+            keywords: [],
+            relevance: { reason: "restored_from_tombstone", confidence: 0.5 },
+            dedupKey: `restored:${tombstone.taskId}`,
+            actionability: "task",
+            state: "candidate",
+            createdAt: now,
+            updatedAt: now,
+        };
+        task.archivedAt = undefined;
+        task.archivedReason = undefined;
+        task.analysisPendingAt = undefined;
+        task.state = "candidate";
+        task.updatedAt = now;
+        await this.tasks.save(task);
+        for (const messageId of [...tombstone.sourceMessageIds, ...tombstone.cardMessageIds]) {
+            await this.taskLinks.linkMessage(task.chatId, messageId, task.id);
+        }
+        await this.audit.append({
+            actor: { system: true },
+            action: "task_restored_from_tombstone",
+            taskId: task.id,
+            details: { reason: tombstone.reason, purgedAt: tombstone.purgedAt },
+        });
+        return task;
+    }
     async resolveTaskFromMessage(message) {
         for (const id of this.taskIdsFrom(message.text)) {
             const task = await this.tasks.get(id);
             if (task && !task.archivedAt)
                 return task;
+            const tombstone = this.taskLinks.findTombstoneByTask(id);
+            if (tombstone)
+                return this.restoreTombstone(tombstone);
         }
         const replyTo = message.replyToMessageId;
         if (!replyTo)
@@ -3058,6 +3112,9 @@ export class ProxyRuntime {
             if (task && !task.archivedAt)
                 return task;
         }
+        const tombstone = this.taskLinks.findTombstoneByMessageAny(replyTo);
+        if (tombstone)
+            return this.restoreTombstone(tombstone);
         const tasks = await this.tasks.list();
         return tasks.find((task) => !task.archivedAt &&
             (task.messageIds.includes(replyTo) ||
@@ -3286,7 +3343,11 @@ export class ProxyRuntime {
         if (action.action === "candidate_analyze" || action.action === "candidate_skip") {
             return this.onCandidateAction(action);
         }
-        if (action.action === "task_reanalyze" || action.action === "task_archive") {
+        if (action.action === "task_reanalyze" ||
+            action.action === "task_archive" ||
+            action.action === "task_delete_request" ||
+            action.action === "task_delete_confirm" ||
+            action.action === "task_delete_cancel") {
             return this.onTaskNoticeAction(action);
         }
         if (action.action === "permission_allow" || action.action === "permission_deny") {
@@ -3312,6 +3373,40 @@ export class ProxyRuntime {
         const task = await this.tasks.get(action.taskId);
         if (!task)
             return { ok: false, toast: "任务不存在或已清理" };
+        if (action.action === "task_delete_cancel") {
+            return { ok: true, toast: "已取消删除" };
+        }
+        if (action.action === "task_delete_request") {
+            const group = task.chatName?.trim() || "群";
+            const view = {
+                title: `确认删除任务 · ${group}`,
+                headerMeta: { right: task.state },
+                sections: [
+                    {
+                        title: task.title,
+                        meta: task.state,
+                        detail: "删除会从任务列表移除，但保留 tombstone、源消息链接和审计；之后可回复此确认卡恢复。",
+                        ...(task.messageLink
+                            ? { link: { label: "查看原消息", url: task.messageLink } }
+                            : {}),
+                    },
+                ],
+                footer: `任务ID：${task.id}`,
+                actions: [
+                    { label: "确认删除", action: "task_delete_confirm", taskId: task.id, type: "danger" },
+                    { label: "取消", action: "task_delete_cancel", taskId: task.id },
+                ],
+            };
+            const rendered = this.options.platform.renderNotification?.(view);
+            if (rendered?.kind === "card") {
+                return { ok: true, toast: "请确认删除", card: rendered.card };
+            }
+            return { ok: true, toast: `请回复 /任务清理 ${task.id} 确认` };
+        }
+        if (action.action === "task_delete_confirm") {
+            const result = await this.purgeTaskIds([task.id], "owner_card_delete", action.messageId ? [action.messageId] : []);
+            return { ok: true, toast: result };
+        }
         if (action.action === "task_archive") {
             task.archivedAt = Date.now();
             task.archivedReason = "owner_reminder_archive";
