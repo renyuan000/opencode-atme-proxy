@@ -80,6 +80,7 @@ export declare class TaskService {
     ensureTask(message: IncomingMessage, classification: Classification | undefined, source: TaskRecord["source"], options?: {
         autoAnalyze?: boolean;
     }): Promise<TaskRecord | undefined>;
+    private notifyTaskAction;
     private rememberTaskOutcome;
     private buildAnalysis;
     private buildAnalysisInWorktree;

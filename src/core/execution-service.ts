@@ -6,7 +6,7 @@ import type { Logger } from "./logger.js";
 import type { OpenCodeBridge } from "./opencode.js";
 import type { SessionManager, SessionPermission } from "./session-manager.js";
 import type { TaskStore } from "./task-store.js";
-import type { ExecutionRecord, TaskAnalysis, TaskRecord } from "./types.js";
+import type { ExecutionRecord, NotificationView, TaskAnalysis, TaskRecord } from "./types.js";
 import type { GitExecutor } from "./executor.js";
 import { repoById } from "./opencode.js";
 import { Semaphore } from "./rate-limit.js";
@@ -52,6 +52,7 @@ export interface ExecutionServiceOptions {
   }>;
   sendToApprover(text: string): Promise<boolean>;
   sendToOwner(text: string): Promise<boolean>;
+  sendOwnerNotification?(view: NotificationView): Promise<boolean>;
   startTaskRun?(input: { taskId: string; chatId: string; role: string; stage: string }): Promise<TaskRun>;
   attachTaskRunSession?(runId: string, sessionId: string, chatId: string): Promise<unknown>;
   finishTaskRun?(runId: string, chatId: string, status: string): Promise<unknown>;
@@ -64,6 +65,47 @@ export class ExecutionService {
 
   constructor(private readonly options: ExecutionServiceOptions) {
     this.slots = new Semaphore(options.config.policy.maxConcurrentExecutions);
+  }
+
+  private async notifyTaskAction(input: {
+    title: string;
+    task: TaskRecord;
+    detail: string;
+    actions: NonNullable<NotificationView["actions"]>;
+    footer: string;
+  }): Promise<void> {
+    const group = input.task.chatName?.trim() || "群";
+    if (this.options.sendOwnerNotification) {
+      try {
+        const sent = await this.options.sendOwnerNotification({
+          title: `${input.title} · ${group}`,
+          headerMeta: { right: input.task.state },
+          sections: [
+            {
+              title: input.task.title,
+              meta: input.task.state,
+              detail: input.detail,
+              ...(input.task.messageLink
+                ? { link: { label: "查看原消息", url: input.task.messageLink } }
+                : {}),
+            },
+          ],
+          footer: `${input.footer}\n任务ID：${input.task.id}`,
+          actions: input.actions,
+        });
+        if (sent) return;
+      } catch {
+        // fall back to text
+      }
+    }
+    await this.options.sendToApprover(
+      [
+        `${input.title}：${input.task.title}`,
+        input.detail,
+        input.footer,
+        `任务ID：${input.task.id}`,
+      ].join("\n"),
+    );
   }
 
   private async startRun(task: TaskRecord, role: string, stage: string): Promise<TaskRun | undefined> {
@@ -182,24 +224,42 @@ export class ExecutionService {
           task.state = "needs_info";
           task.updatedAt = Date.now();
           await this.options.tasks.save(task);
-          await this.options.sendToApprover(
-            `任务已执行，但评审未通过：${task.title}\n分支：${execution.branch}\n${review.text}`,
-          );
+          await this.notifyTaskAction({
+            title: "任务评审未通过",
+            task,
+            detail: `分支：${execution.branch}\n${review.text}`,
+            footer: "可直接重新分析或归档；不会删除任务和审计。",
+            actions: [
+              { label: "重新分析", action: "task_reanalyze", taskId: task.id },
+              { label: "归档/不再提醒", action: "task_archive", taskId: task.id },
+            ],
+          });
         } else {
           task.state = "done";
           task.updatedAt = Date.now();
           await this.options.tasks.save(task);
-          await this.options.sendToApprover(
-            `任务完成：${task.title}\n分支：${execution.branch}\n${execution.diffStat}`,
-          );
+          await this.notifyTaskAction({
+            title: "任务完成",
+            task,
+            detail: `分支：${execution.branch}\n${execution.diffStat}`,
+            footer: "任务已完成；可以归档，不会删除审计和分析。",
+            actions: [{ label: "归档", action: "task_archive", taskId: task.id }],
+          });
         }
       } else {
         task.state = "failed";
         task.updatedAt = Date.now();
         await this.options.tasks.save(task);
-        await this.options.sendToApprover(
-          `任务失败：${task.title}\n${execution.error ?? "未知错误"}`,
-        );
+        await this.notifyTaskAction({
+          title: "任务执行失败",
+          task,
+          detail: execution.error ?? "未知错误",
+          footer: "可直接重新分析或归档；不会删除任务和审计。",
+          actions: [
+            { label: "重新分析", action: "task_reanalyze", taskId: task.id },
+            { label: "归档/不再提醒", action: "task_archive", taskId: task.id },
+          ],
+        });
       }
       await this.options.audit.append({
         actor: { system: true },
@@ -379,24 +439,42 @@ export class ExecutionService {
           task.state = "needs_info";
           task.updatedAt = Date.now();
           await this.options.tasks.save(task);
-          await this.options.sendToApprover(
-            `任务已执行，但评审未通过：${task.title}\n工作空间：${taskWorkspace}\n${review.text}`,
-          );
+          await this.notifyTaskAction({
+            title: "任务评审未通过",
+            task,
+            detail: `工作空间：${taskWorkspace}\n${review.text}`,
+            footer: "可直接重新分析或归档；不会删除任务和审计。",
+            actions: [
+              { label: "重新分析", action: "task_reanalyze", taskId: task.id },
+              { label: "归档/不再提醒", action: "task_archive", taskId: task.id },
+            ],
+          });
         } else {
           task.state = "done";
           task.updatedAt = Date.now();
           await this.options.tasks.save(task);
-          await this.options.sendToApprover(
-            `任务完成：${task.title}\n工作空间：${taskWorkspace}\n${checkSummary}\n${execution.diffStat}`,
-          );
+          await this.notifyTaskAction({
+            title: "任务完成",
+            task,
+            detail: `工作空间：${taskWorkspace}\n${checkSummary}\n${execution.diffStat}`,
+            footer: "任务已完成；可以归档，不会删除审计和分析。",
+            actions: [{ label: "归档", action: "task_archive", taskId: task.id }],
+          });
         }
       } else {
         task.state = "failed";
         task.updatedAt = Date.now();
         await this.options.tasks.save(task);
-        await this.options.sendToApprover(
-          `任务失败：${task.title}\n${checkSummary}\n${execution.diffStat}`,
-        );
+        await this.notifyTaskAction({
+          title: "任务执行失败",
+          task,
+          detail: `${checkSummary}\n${execution.diffStat}`,
+          footer: "可直接重新分析或归档；不会删除任务和审计。",
+          actions: [
+            { label: "重新分析", action: "task_reanalyze", taskId: task.id },
+            { label: "归档/不再提醒", action: "task_archive", taskId: task.id },
+          ],
+        });
       }
       await this.options.audit.append({
         actor: { system: true },
@@ -413,9 +491,16 @@ export class ExecutionService {
       task.state = "failed";
       task.updatedAt = Date.now();
       await this.options.tasks.save(task);
-      await this.options.sendToApprover(
-        `任务失败：${task.title}\n${toErrorMessage(error)}`,
-      );
+      await this.notifyTaskAction({
+        title: "任务执行失败",
+        task,
+        detail: toErrorMessage(error),
+        footer: "可直接重新分析或归档；不会删除任务和审计。",
+        actions: [
+          { label: "重新分析", action: "task_reanalyze", taskId: task.id },
+          { label: "归档/不再提醒", action: "task_archive", taskId: task.id },
+        ],
+      });
       throw error;
     } finally {
       release();
@@ -509,16 +594,27 @@ export class ExecutionService {
         task.state = "needs_info";
         task.updatedAt = Date.now();
         await this.options.tasks.save(task);
-        await this.options.sendToApprover(
-          `任务已执行，但评审未通过：${task.title}\n目录：${worktree}\n${review.text}`,
-        );
+        await this.notifyTaskAction({
+          title: "任务评审未通过",
+          task,
+          detail: `目录：${worktree}\n${review.text}`,
+          footer: "可直接重新分析或归档；不会删除任务和审计。",
+          actions: [
+            { label: "重新分析", action: "task_reanalyze", taskId: task.id },
+            { label: "归档/不再提醒", action: "task_archive", taskId: task.id },
+          ],
+        });
       } else {
         task.state = "done";
         task.updatedAt = Date.now();
         await this.options.tasks.save(task);
-        await this.options.sendToApprover(
-          `任务完成：${task.title}\n目录：${worktree}\n${execution.diffStat}`,
-        );
+        await this.notifyTaskAction({
+          title: "任务完成",
+          task,
+          detail: `目录：${worktree}\n${execution.diffStat}`,
+          footer: "任务已完成；可以归档，不会删除审计和分析。",
+          actions: [{ label: "归档", action: "task_archive", taskId: task.id }],
+        });
       }
       await this.options.audit.append({
         actor: { system: true },
@@ -532,9 +628,16 @@ export class ExecutionService {
       task.state = "failed";
       task.updatedAt = Date.now();
       await this.options.tasks.save(task);
-      await this.options.sendToApprover(
-        `任务失败：${task.title}\n${toErrorMessage(error)}`,
-      );
+      await this.notifyTaskAction({
+        title: "任务执行失败",
+        task,
+        detail: toErrorMessage(error),
+        footer: "可直接重新分析或归档；不会删除任务和审计。",
+        actions: [
+          { label: "重新分析", action: "task_reanalyze", taskId: task.id },
+          { label: "归档/不再提醒", action: "task_archive", taskId: task.id },
+        ],
+      });
       throw error;
     } finally {
       release();

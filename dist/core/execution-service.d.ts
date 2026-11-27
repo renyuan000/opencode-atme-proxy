@@ -5,7 +5,7 @@ import type { Logger } from "./logger.js";
 import type { OpenCodeBridge } from "./opencode.js";
 import type { SessionManager, SessionPermission } from "./session-manager.js";
 import type { TaskStore } from "./task-store.js";
-import type { TaskAnalysis, TaskRecord } from "./types.js";
+import type { NotificationView, TaskAnalysis, TaskRecord } from "./types.js";
 import type { GitExecutor } from "./executor.js";
 import type { TaskRun } from "./task-state-db.js";
 export interface ExecutionServiceOptions {
@@ -47,6 +47,7 @@ export interface ExecutionServiceOptions {
     }>;
     sendToApprover(text: string): Promise<boolean>;
     sendToOwner(text: string): Promise<boolean>;
+    sendOwnerNotification?(view: NotificationView): Promise<boolean>;
     startTaskRun?(input: {
         taskId: string;
         chatId: string;
@@ -62,6 +63,7 @@ export declare class ExecutionService {
     private readonly slots;
     private readonly runHeartbeats;
     constructor(options: ExecutionServiceOptions);
+    private notifyTaskAction;
     private startRun;
     private attachRun;
     private finishRun;
