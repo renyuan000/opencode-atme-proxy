@@ -18,6 +18,7 @@ export interface ApprovalServiceOptions {
     logger: Logger;
     ownerOpenId(): string | undefined;
     sendToApprover(text: string): Promise<boolean>;
+    sendOwnerNotification?(view: import("./types.js").NotificationView): Promise<boolean>;
     approveReply(action: PlatformAction, pending: PendingCard): Promise<boolean>;
     sentReplies: SentReplyStore;
     startExecution(task: TaskRecord, planHash: string): void;

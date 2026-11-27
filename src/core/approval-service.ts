@@ -27,6 +27,7 @@ export interface ApprovalServiceOptions {
   logger: Logger;
   ownerOpenId(): string | undefined;
   sendToApprover(text: string): Promise<boolean>;
+  sendOwnerNotification?(view: import("./types.js").NotificationView): Promise<boolean>;
   approveReply(action: PlatformAction, pending: PendingCard): Promise<boolean>;
   sentReplies: SentReplyStore;
   startExecution(task: TaskRecord, planHash: string): void;
@@ -56,6 +57,34 @@ export class ApprovalService {
         taskId: card.taskId,
         details: { planHash: card.planHash },
       });
+      if (task && this.options.sendOwnerNotification) {
+        const group = task.chatName?.trim() || "群";
+        try {
+          const sent = await this.options.sendOwnerNotification({
+            title: `审批超时 · ${group}`,
+            headerMeta: { right: task.state },
+            sections: [
+              {
+                title: task.title,
+                meta: task.state,
+                detail: "审批卡已过期，不会执行；可重新分析、归档或删除。",
+                ...(task.messageLink
+                  ? { link: { label: "查看原消息", url: task.messageLink } }
+                  : {}),
+              },
+            ],
+            footer: `任务ID：${task.id}`,
+            actions: [
+              { label: "重新分析", action: "task_reanalyze", taskId: task.id },
+              { label: "归档/不再提醒", action: "task_archive", taskId: task.id },
+              { label: "删除", action: "task_delete_request", taskId: task.id, type: "danger" },
+            ],
+          });
+          if (sent) continue;
+        } catch {
+          // fall through to text
+        }
+      }
       await this.options.sendToApprover(`审批已超时：${task?.title ?? card.taskId}`);
     }
     await this.options.pending.flush();
