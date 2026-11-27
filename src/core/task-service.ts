@@ -158,9 +158,16 @@ export class TaskService {
         type: "analysis.failed",
         payload: { error: toErrorMessage(error) },
       });
-      await this.options.sendToApprover(
-        `任务分析失败：${task.title}\n原因：${toErrorMessage(error)}\n可回复 /分析 ${task.id} 重试。`,
-      );
+      await this.notifyTaskAction({
+        title: "任务分析失败",
+        task,
+        detail: `原因：${toErrorMessage(error)}`,
+        footer: "可直接重新分析或归档；不会删除任务和审计。",
+        actions: [
+          { label: "重新分析", action: "task_reanalyze", taskId: task.id },
+          { label: "归档/不再提醒", action: "task_archive", taskId: task.id },
+        ],
+      });
       if (run) await this.options.finishTaskRun?.(run.id, task.chatId, "failed");
       return;
     } finally {
@@ -226,11 +233,16 @@ export class TaskService {
       payload: { needsInfo: analysis.needsInfo, drift: verification?.drift ?? "unknown" },
     });
     if (analysis.needsInfo) {
-      await this.options.sendToApprover(
-        `任务需要补充信息：${task.title}\n${analysis.openQuestions
-          .map((question) => `- ${question}`)
-          .join("\n")}`,
-      );
+      await this.notifyTaskAction({
+        title: "任务需要补充信息",
+        task,
+        detail: analysis.openQuestions.map((question) => `- ${question}`).join("\n"),
+        footer: "回复补充后我会重跑；也可以直接重新分析或归档。",
+        actions: [
+          { label: "重新分析", action: "task_reanalyze", taskId: task.id },
+          { label: "归档/不再提醒", action: "task_archive", taskId: task.id },
+        ],
+      });
       return;
     }
     await this.options.sendApproval(task, analysis);
@@ -516,6 +528,50 @@ export class TaskService {
     }
     this.options.startAnalysis(task);
     return task;
+  }
+
+  private async notifyTaskAction(input: {
+    title: string;
+    task: TaskRecord;
+    detail: string;
+    footer: string;
+    actions: NonNullable<NotificationView["actions"]>;
+  }): Promise<void> {
+    const group =
+      input.task.chatName?.trim() ||
+      (await this.options.chatLabelFor?.(input.task.chatId))?.trim() ||
+      "群";
+    if (this.options.sendOwnerNotification) {
+      const view: NotificationView = {
+        title: `${input.title} · ${group}`,
+        headerMeta: { right: input.task.state },
+        sections: [
+          {
+            title: input.task.title,
+            meta: input.task.state,
+            detail: input.detail,
+            ...(input.task.messageLink
+              ? { link: { label: "查看原消息", url: input.task.messageLink } }
+              : {}),
+          },
+        ],
+        footer: `${input.footer}\n任务ID：${input.task.id}`,
+        actions: input.actions,
+      };
+      try {
+        if (await this.options.sendOwnerNotification(view)) return;
+      } catch {
+        // fall through to text
+      }
+    }
+    await this.options.sendToApprover(
+      [
+        `${input.title}：${input.task.title}`,
+        input.detail,
+        input.footer,
+        `任务ID：${input.task.id}`,
+      ].join("\n"),
+    );
   }
 
   private rememberTaskOutcome(task: TaskRecord, analysis: TaskAnalysis): void {

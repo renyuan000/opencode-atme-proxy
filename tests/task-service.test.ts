@@ -48,7 +48,7 @@ test("candidate card resolves group and sender without active reminders", async 
     memory: {} as any,
     startAnalysis: () => {},
     sendToApprover: async () => true,
-    sendOwnerNotification: async (input) => {
+    sendOwnerNotification: async (input: NotificationView) => {
       view = input;
       return true;
     },
@@ -211,3 +211,45 @@ function candidateTaskForRerun(): TaskRecord {
     updatedAt: Date.now(),
   };
 }
+
+test("task action notices include reanalyze and archive buttons", async () => {
+  let view: NotificationView | undefined;
+  const service = new TaskService({
+    config: { memory: { enabled: false, extract: false } } as unknown as AppConfig,
+    stateDir: "/tmp",
+    tasks: {
+      findByDedupKey: () => undefined,
+      get: async () => undefined,
+      list: async () => [],
+      save: async () => {},
+    } as any,
+    audit: { append: async () => undefined } as any,
+    contextService: {} as any,
+    sessionManager: {} as any,
+    logger: { warn() {}, info() {}, error() {}, child() { return this; } } as any,
+    readOnlyPermission: [],
+    resolveProject: async () => ({ worktree: "/tmp", resolved: true }),
+    projectId: () => undefined,
+    memory: {} as any,
+    startAnalysis: () => {},
+    sendToApprover: async () => true,
+    sendOwnerNotification: async (input: NotificationView) => {
+      view = input;
+      return true;
+    },
+    sendApproval: async () => {},
+  } as any);
+  await (service as any).notifyTaskAction({
+    title: "任务分析失败",
+    task: candidateTaskForRerun(),
+    detail: "原因：test",
+    footer: "可以重试",
+    actions: [
+      { label: "重新分析", action: "task_reanalyze", taskId: "task_rerun" },
+      { label: "归档/不再提醒", action: "task_archive", taskId: "task_rerun" },
+    ],
+  });
+  assert.ok(view);
+  assert.equal(view.title, "任务分析失败 · 群");
+  assert.deepEqual(view.actions?.map((item) => item.action), ["task_reanalyze", "task_archive"]);
+});
