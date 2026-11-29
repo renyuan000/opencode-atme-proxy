@@ -6,7 +6,7 @@ import type { Logger } from "./logger.js";
 import type { PlatformAdapter } from "./ports.js";
 import type { RelevanceService } from "./relevance.js";
 import type { TaskService } from "./task-service.js";
-import type { IncomingMessage, NotificationView } from "./types.js";
+import type { Classification, IncomingMessage, NotificationView } from "./types.js";
 export interface ScanServiceOptions {
     config: AppConfig;
     logger: Logger;
@@ -36,6 +36,7 @@ export interface ScanServiceOptions {
 export declare class ScanService {
     private readonly options;
     private readonly failedFilterBatches;
+    private readonly attentionBatches;
     constructor(options: ScanServiceOptions);
     private rememberFailedBatch;
     retryFilterBatch(id: string): Promise<string>;
@@ -44,6 +45,9 @@ export declare class ScanService {
     private skipIrrelevantFile;
     private enrichFile;
     private enrichFiles;
+    private rememberAttention;
+    sendAttentionNotice(message: IncomingMessage, classification: Classification): Promise<boolean>;
+    actOnAttention(id: string, action: string): Promise<string>;
     handleGroupScan(message: IncomingMessage, signal: AbortSignal): Promise<void>;
     private handlePolledBatchJob;
     runManualDigest(messages: IncomingMessage[], signal?: AbortSignal): Promise<number>;

@@ -5,6 +5,7 @@ import { describeFilterFailure } from "./filter-error.js";
 export class ScanService {
     options;
     failedFilterBatches = new Map();
+    attentionBatches = new Map();
     constructor(options) {
         this.options = options;
     }
@@ -214,6 +215,70 @@ export class ScanService {
     async enrichFiles(messages, allowNearDuplicate = false) {
         return Promise.all(messages.map((message) => this.enrichFile(message, allowNearDuplicate)));
     }
+    rememberAttention(message, classification) {
+        const now = Date.now();
+        for (const [key, value] of this.attentionBatches) {
+            if (now - value.createdAt > 24 * 3600_000)
+                this.attentionBatches.delete(key);
+        }
+        const id = `attention_${now}_${Math.random().toString(36).slice(2, 8)}`;
+        this.attentionBatches.set(id, { id, createdAt: now, message, classification });
+        return id;
+    }
+    async sendAttentionNotice(message, classification) {
+        const id = this.rememberAttention(message, classification);
+        const group = message.chat.name ?? message.chat.id;
+        const text = [
+            "群消息需要你关注",
+            `群：${group}`,
+            `发送人：${message.sender.displayName ?? message.sender.id}`,
+            `内容：${truncate(message.text, 200)}`,
+            `判断：${classification.reason}`,
+            `建议：${suggestedActionLabel(classification.actionability)}`,
+        ].join("\n");
+        if (!this.options.sendOwnerNotification)
+            return this.options.sendToApprover(text);
+        const sent = await this.options.sendOwnerNotification({
+            title: `群消息需要关注 · ${group}`,
+            headerMeta: { right: classification.actionability ?? "关注" },
+            sections: [
+                {
+                    title: message.sender.displayName ?? message.sender.id,
+                    meta: formatLocalTime(message.createdAt),
+                    detail: [
+                        `内容：${truncate(message.text, 300)}`,
+                        `判断：${classification.reason}`,
+                        `建议：${suggestedActionLabel(classification.actionability)}`,
+                    ].join("\n"),
+                    ...(message.messageLink
+                        ? { link: { label: "查看原消息", url: message.messageLink } }
+                        : {}),
+                },
+            ],
+            footer: "建任务后会进入私有分析；也可以仅知会或忽略。",
+            actions: [
+                { label: "建任务并分析", action: "attention_task", taskId: id, type: "primary" },
+                { label: "仅知会", action: "attention_ack", taskId: id },
+                { label: "忽略", action: "attention_ignore", taskId: id },
+            ],
+        });
+        return sent ? true : this.options.sendToApprover(text);
+    }
+    async actOnAttention(id, action) {
+        const batch = this.attentionBatches.get(id);
+        if (!batch)
+            return "关注项已过期或已处理";
+        this.attentionBatches.delete(id);
+        if (action === "attention_ack")
+            return "已仅知会，未建任务";
+        if (action === "attention_ignore")
+            return "已忽略，未建任务";
+        if (action === "attention_task") {
+            const task = await this.options.taskService.ensureTask(batch.message, batch.classification, "group_scan", { autoAnalyze: true });
+            return task ? `已建任务并开始分析：${task.id}` : "建任务失败";
+        }
+        return "未知操作";
+    }
     async handleGroupScan(message, signal) {
         if (message.sender.id === this.options.ownerOpenId())
             return;
@@ -246,14 +311,7 @@ export class ScanService {
                 handled = true;
         }
         else if (classification.ownerAttention) {
-            handled = await this.options.sendToApprover([
-                "群消息需要你关注",
-                `群：${enriched.chat.name ?? enriched.chat.id}`,
-                `发送人：${enriched.sender.displayName ?? enriched.sender.id}`,
-                `内容：${truncate(enriched.text, 200)}`,
-                `判断：${classification.reason}`,
-                `建议：${suggestedActionLabel(classification.actionability)}`,
-            ].join("\n"));
+            handled = await this.sendAttentionNotice(enriched, classification);
         }
         else {
             handled = true;

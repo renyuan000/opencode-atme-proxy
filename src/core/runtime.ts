@@ -3759,6 +3759,9 @@ export class ProxyRuntime {
     if (action.action === "filter_retry" || action.action === "filter_skip") {
       return this.onFilterFailureAction(action);
     }
+    if (action.action.startsWith("attention_")) {
+      return this.onAttentionAction(action);
+    }
     if (
       action.action === "task_reanalyze" ||
       action.action === "task_archive" ||
@@ -3786,6 +3789,14 @@ export class ProxyRuntime {
       return { ok: true, toast: result, ...(card?.kind === "card" ? { card: card.card } : {}) };
     }
     return this.approvalService.onAction(action);
+  }
+
+  private async onAttentionAction(action: PlatformAction): Promise<PlatformActionResult> {
+    if (!(await this.approvalService.isAuthorizedActor(action.actor))) {
+      return { ok: false, toast: "无权操作" };
+    }
+    const result = await this.scanService.actOnAttention(action.taskId, action.action);
+    return { ok: true, toast: result };
   }
 
   private async onFilterFailureAction(action: PlatformAction): Promise<PlatformActionResult> {
