@@ -151,6 +151,7 @@ export interface RelevanceOptions {
     ownerKeywords?: string[];
     ownProjects?: string[];
     excludedProjects?: string[];
+    groupSummary?: string;
     terms?: Record<string, string>;
     responsibility?: {
       summary: string;
@@ -435,6 +436,7 @@ export class RelevanceService {
     ownerKeywords?: string[];
     ownProjects?: string[];
     excludedProjects?: string[];
+    groupSummary?: string;
     terms?: Record<string, string>;
     responsibility?: {
       summary: string;
@@ -503,6 +505,7 @@ function buildPrompt(
     ownerKeywords?: string[];
     ownProjects?: string[];
     excludedProjects?: string[];
+    groupSummary?: string;
     terms?: Record<string, string>;
     responsibility?: {
       summary: string;
@@ -565,12 +568,13 @@ function buildPrompt(
     owner_keywords: projectContext.ownerKeywords ?? [],
     own_projects: projectContext.ownProjects ?? [],
     excluded_projects: projectContext.excludedProjects ?? [],
+    group_summary: truncate(projectContext.groupSummary ?? "", 500),
     group_terms: projectContext.terms ?? {},
     group_responsibility: projectContext.responsibility ?? null,
-    recent_history: history.slice(-12).map((message) => ({
+    recent_history: history.slice(-4).map((message) => ({
       sender: message.sender,
       time: new Date(message.time).toISOString(),
-      text: truncate(message.text, maxChars),
+      text: truncate(message.text, Math.min(maxChars, 160)),
     })),
   };
 

@@ -790,6 +790,7 @@ export class ProxyRuntime {
                         ? [...(project.reference ?? []), ...(project.secondary ?? [])]
                         : [],
                     ...(responsibility ? { responsibility } : {}),
+                    groupSummary: this.contextService.summaryText("feishu", chatId),
                     ...(inferred
                         ? {
                             direction: inferred.summary || inferred.product,

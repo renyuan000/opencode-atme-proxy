@@ -66,6 +66,7 @@ export interface RelevanceOptions {
         ownerKeywords?: string[];
         ownProjects?: string[];
         excludedProjects?: string[];
+        groupSummary?: string;
         terms?: Record<string, string>;
         responsibility?: {
             summary: string;
