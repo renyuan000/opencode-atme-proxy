@@ -189,6 +189,7 @@ export interface TaskRecord {
   analysisStartedAt?: number;
   analysisPendingAt?: number;
   analysisRerunCount?: number;
+  groupStatusNotifiedAt?: number;
   createdAt: number;
   updatedAt: number;
 }

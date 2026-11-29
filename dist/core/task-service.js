@@ -15,7 +15,7 @@ export class TaskService {
         task.updatedAt = startedAt;
         await this.options.tasks.save(task);
         const longTimer = setTimeout(() => {
-            void this.options.sendToApprover(`任务分析已超过 2 分钟，仍在进行：${task.title}\n任务ID：${task.id}\n完成后会继续发送审批卡。`);
+            void this.notifyLongAnalysis(task);
         }, 120_000);
         longTimer.unref?.();
         const run = await this.options.startTaskRun?.({
@@ -438,6 +438,18 @@ export class TaskService {
         }
         this.options.startAnalysis(task);
         return task;
+    }
+    async notifyLongAnalysis(task) {
+        const latest = await this.options.tasks.get(task.id);
+        if (!latest)
+            return;
+        if (this.options.config.reply.acknowledgeLongTasks && this.options.sendGroupStatus && !latest.groupStatusNotifiedAt) {
+            latest.groupStatusNotifiedAt = Date.now();
+            latest.updatedAt = Date.now();
+            await this.options.tasks.save(latest);
+            await this.options.sendGroupStatus(latest, this.options.config.reply.ackText).catch(() => false);
+        }
+        await this.options.sendToApprover(`任务分析已超过 2 分钟，仍在进行：${latest.title}\n任务ID：${latest.id}\n完成后会继续发送审批卡。`);
     }
     async notifyTaskAction(input) {
         const group = input.task.chatName?.trim() ||
