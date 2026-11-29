@@ -35,7 +35,11 @@ export interface ScanServiceOptions {
 }
 export declare class ScanService {
     private readonly options;
+    private readonly failedFilterBatches;
     constructor(options: ScanServiceOptions);
+    private rememberFailedBatch;
+    retryFilterBatch(id: string): Promise<string>;
+    skipFilterBatch(id: string): Promise<string>;
     handlePolledBatch(messages: IncomingMessage[]): Promise<void>;
     private skipIrrelevantFile;
     private enrichFile;

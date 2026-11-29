@@ -3380,6 +3380,9 @@ export class ProxyRuntime {
         if (action.action === "candidate_analyze" || action.action === "candidate_skip") {
             return this.onCandidateAction(action);
         }
+        if (action.action === "filter_retry" || action.action === "filter_skip") {
+            return this.onFilterFailureAction(action);
+        }
         if (action.action === "task_reanalyze" ||
             action.action === "task_archive" ||
             action.action === "task_delete_request" ||
@@ -3403,6 +3406,15 @@ export class ProxyRuntime {
             return { ok: true, toast: result, ...(card?.kind === "card" ? { card: card.card } : {}) };
         }
         return this.approvalService.onAction(action);
+    }
+    async onFilterFailureAction(action) {
+        if (!(await this.approvalService.isAuthorizedActor(action.actor))) {
+            return { ok: false, toast: "无权操作" };
+        }
+        const result = action.action === "filter_retry"
+            ? await this.scanService.retryFilterBatch(action.taskId)
+            : await this.scanService.skipFilterBatch(action.taskId);
+        return { ok: true, toast: result };
     }
     async onTaskNoticeAction(action) {
         if (!(await this.approvalService.isAuthorizedActor(action.actor))) {

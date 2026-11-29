@@ -4,8 +4,47 @@ import { formatLocalTime, toErrorMessage, truncate } from "./util.js";
 import { describeFilterFailure } from "./filter-error.js";
 export class ScanService {
     options;
+    failedFilterBatches = new Map();
     constructor(options) {
         this.options = options;
+    }
+    rememberFailedBatch(messages, chatId) {
+        const now = Date.now();
+        for (const [key, value] of this.failedFilterBatches) {
+            if (now - value.createdAt > 3600_000)
+                this.failedFilterBatches.delete(key);
+        }
+        const id = `filter_${now}_${Math.random().toString(36).slice(2, 8)}`;
+        this.failedFilterBatches.set(id, { id, chatId, createdAt: now, messages });
+        while (this.failedFilterBatches.size > 10) {
+            const oldest = [...this.failedFilterBatches.values()].sort((a, b) => a.createdAt - b.createdAt)[0];
+            if (!oldest)
+                break;
+            this.failedFilterBatches.delete(oldest.id);
+        }
+        return id;
+    }
+    async retryFilterBatch(id) {
+        const batch = this.failedFilterBatches.get(id);
+        if (!batch)
+            return "筛选批次已过期或已处理";
+        this.failedFilterBatches.delete(id);
+        try {
+            await this.handlePolledBatchJob(batch.messages, new AbortController().signal);
+            return `已重试筛选：${batch.messages.length} 条`;
+        }
+        catch (error) {
+            return `重试失败：${toErrorMessage(error)}`;
+        }
+    }
+    async skipFilterBatch(id) {
+        const batch = this.failedFilterBatches.get(id);
+        if (!batch)
+            return "筛选批次已过期或已处理";
+        this.failedFilterBatches.delete(id);
+        for (const message of batch.messages)
+            await this.options.markProcessed(message);
+        return `已跳过筛选：${batch.messages.length} 条`;
     }
     async handlePolledBatch(messages) {
         let failed = false;
@@ -257,14 +296,44 @@ export class ScanService {
                 ...(stats.model ? { model: stats.model } : {}),
                 ...(stats.failureTimeoutMs ? { timeoutMs: stats.failureTimeoutMs } : {}),
             };
-            await this.options.sendToApprover([
-                `筛选失败：${failed.length} 条消息未处理，已保留待重试。`,
+            const batchId = this.rememberFailedBatch(enriched, enriched[0]?.chat.id ?? "unknown");
+            const group = enriched[0]?.chat.name ?? enriched[0]?.chat.id ?? "群";
+            const text = [
+                `筛选失败：${failed.length} 条消息未处理，已暂存待重试。`,
                 `问题：${describeFilterFailure(failure)}`,
                 `模型：${stats.model || "未知"}`,
                 `技术原因：${truncate(failure.message, 500)}`,
                 log,
-                "不会静默丢弃。",
-            ].join("\n"));
+                "可直接重试或跳过本轮。",
+            ].join("\n");
+            if (this.options.sendOwnerNotification) {
+                const sent = await this.options.sendOwnerNotification({
+                    title: `筛选失败 · ${group}`,
+                    headerMeta: { right: `${failed.length} 条` },
+                    sections: [
+                        {
+                            title: "筛选模型失败",
+                            meta: failure.kind,
+                            detail: [
+                                `问题：${describeFilterFailure(failure)}`,
+                                `模型：${stats.model || "未知"}`,
+                                `技术原因：${truncate(failure.message, 500)}`,
+                                log,
+                            ].join("\n"),
+                        },
+                    ],
+                    footer: "批次 1 小时内可操作；不会静默丢弃。",
+                    actions: [
+                        { label: "重试本轮", action: "filter_retry", taskId: batchId, type: "primary" },
+                        { label: "跳过本轮", action: "filter_skip", taskId: batchId },
+                    ],
+                });
+                if (!sent)
+                    await this.options.sendToApprover(text);
+            }
+            else {
+                await this.options.sendToApprover(text);
+            }
         }
         const byId = new Map(items.map((item) => [item.messageId, item]));
         const failed = new Set(stats.failedMessageIds);
