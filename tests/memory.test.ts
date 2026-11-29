@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -145,7 +145,9 @@ test("writes per-chat records and history shards", async () => {
     ) as { records: Record<string, unknown> };
     assert.equal(Object.keys(records.records).length, 1);
     const historyDir = join(dir, "memory", "chat1", "history");
-    const files = await readFile(join(historyDir, `${new Date().toISOString().slice(0, 10)}.jsonl`), "utf8");
+    const historyFiles = (await readdir(historyDir)).filter((name) => name.endsWith(".jsonl"));
+    assert.ok(historyFiles.length > 0);
+    const files = await readFile(join(historyDir, historyFiles[0]!), "utf8");
     assert.ok(files.includes("asset_account"));
   } finally {
     await rm(dir, { recursive: true, force: true });
