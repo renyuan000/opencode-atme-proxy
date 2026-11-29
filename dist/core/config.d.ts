@@ -1058,6 +1058,19 @@ export declare const AppConfigSchema: z.ZodObject<{
         detailMaxChars: z.ZodDefault<z.ZodNumber>;
         detailTriggers: z.ZodDefault<z.ZodArray<z.ZodString, "many">>;
         requireApprovalForMentionMe: z.ZodDefault<z.ZodBoolean>;
+        fastReply: z.ZodOptional<z.ZodObject<{
+            enabled: z.ZodDefault<z.ZodBoolean>;
+            maxChars: z.ZodDefault<z.ZodNumber>;
+            minConfidence: z.ZodDefault<z.ZodNumber>;
+        }, "strip", z.ZodTypeAny, {
+            enabled: boolean;
+            maxChars: number;
+            minConfidence: number;
+        }, {
+            enabled?: boolean | undefined;
+            maxChars?: number | undefined;
+            minConfidence?: number | undefined;
+        }>>;
         acknowledgeLongTasks: z.ZodDefault<z.ZodBoolean>;
         ackDelayMs: z.ZodDefault<z.ZodNumber>;
         ackText: z.ZodDefault<z.ZodString>;
@@ -1071,6 +1084,11 @@ export declare const AppConfigSchema: z.ZodObject<{
         acknowledgeLongTasks: boolean;
         ackDelayMs: number;
         ackText: string;
+        fastReply?: {
+            enabled: boolean;
+            maxChars: number;
+            minConfidence: number;
+        } | undefined;
         ackReaction?: string | undefined;
     }, {
         maxChars?: number | undefined;
@@ -1078,6 +1096,11 @@ export declare const AppConfigSchema: z.ZodObject<{
         detailMaxChars?: number | undefined;
         detailTriggers?: string[] | undefined;
         requireApprovalForMentionMe?: boolean | undefined;
+        fastReply?: {
+            enabled?: boolean | undefined;
+            maxChars?: number | undefined;
+            minConfidence?: number | undefined;
+        } | undefined;
         acknowledgeLongTasks?: boolean | undefined;
         ackDelayMs?: number | undefined;
         ackText?: string | undefined;
@@ -1446,6 +1469,11 @@ export declare const AppConfigSchema: z.ZodObject<{
         acknowledgeLongTasks: boolean;
         ackDelayMs: number;
         ackText: string;
+        fastReply?: {
+            enabled: boolean;
+            maxChars: number;
+            minConfidence: number;
+        } | undefined;
         ackReaction?: string | undefined;
     };
     concurrency: {
@@ -1786,6 +1814,11 @@ export declare const AppConfigSchema: z.ZodObject<{
         detailMaxChars?: number | undefined;
         detailTriggers?: string[] | undefined;
         requireApprovalForMentionMe?: boolean | undefined;
+        fastReply?: {
+            enabled?: boolean | undefined;
+            maxChars?: number | undefined;
+            minConfidence?: number | undefined;
+        } | undefined;
         acknowledgeLongTasks?: boolean | undefined;
         ackDelayMs?: number | undefined;
         ackText?: string | undefined;

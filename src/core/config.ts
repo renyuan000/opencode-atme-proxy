@@ -336,6 +336,13 @@ const ReplySchema = z.object({
       "more",
     ]),
   requireApprovalForMentionMe: z.boolean().default(true),
+  fastReply: z
+    .object({
+      enabled: z.boolean().default(false),
+      maxChars: z.number().int().min(20).max(500).default(160),
+      minConfidence: z.number().min(0).max(1).default(0.85),
+    })
+    .optional(),
   acknowledgeLongTasks: z.boolean().default(true),
   ackDelayMs: z.number().int().min(0).default(2000),
   ackText: z.string().default("收到，处理中…"),

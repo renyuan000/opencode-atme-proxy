@@ -8,6 +8,7 @@ import type { TaskStore } from "./task-store.js";
 import type { IncomingMessage, TaskRecord } from "./types.js";
 import { detectReplyDepth, detectReplyStyle } from "./reply-style.js";
 import { toErrorMessage, truncate } from "./util.js";
+import { isFastReplyEligible } from "./fast-reply.js";
 
 const ASSISTANT_LABEL = "（助手代答）";
 
@@ -74,7 +75,17 @@ export class MeMentionFlow {
       this.options.config.policy.autoReplyOnMention &&
       classification?.actionability !== "task" &&
       (classification?.confidence ?? 0) >= this.options.config.filter.minTaskConfidence;
-    if (autoReply) {
+    const fastReply = isFastReplyEligible({
+      text: enriched.text,
+      confidence: classification?.confidence,
+      actionability: classification?.actionability,
+      policy: this.options.config.reply.fastReply ?? {
+        enabled: false,
+        maxChars: 160,
+        minConfidence: 0.85,
+      },
+    });
+    if (autoReply || fastReply) {
       try {
         const reply =
           depth === "ack"
