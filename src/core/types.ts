@@ -188,6 +188,7 @@ export interface TaskRecord {
   lastAnalyzedAt?: number;
   analysisStartedAt?: number;
   analysisPendingAt?: number;
+  analysisRerunCount?: number;
   createdAt: number;
   updatedAt: number;
 }

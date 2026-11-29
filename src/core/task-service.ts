@@ -205,13 +205,25 @@ export class TaskService {
     await this.options.tasks.save(task);
     const latest = await this.options.tasks.get(task.id);
     if (latest?.analysisPendingAt && latest.analysisPendingAt >= startedAt) {
+      const reruns = latest.analysisRerunCount ?? 0;
+      if (reruns >= 2) {
+        latest.analysisPendingAt = undefined;
+        latest.updatedAt = Date.now();
+        await this.options.tasks.save(latest);
+        await this.options.sendToApprover(
+          `收到分析中的补充，但自动重跑已达上限：${latest.title}\n任务ID：${latest.id}\n请确认后发送 /分析 ${latest.id} 手动重跑。`,
+        );
+        if (run) await this.options.finishTaskRun?.(run.id, latest.chatId, latest.state);
+        return;
+      }
       latest.analysisPendingAt = undefined;
+      latest.analysisRerunCount = reruns + 1;
       latest.state = "analyzing";
       latest.updatedAt = Date.now();
       await this.options.tasks.save(latest);
       this.options.startAnalysis(latest);
       await this.options.sendToApprover(
-        `收到分析中的补充，已重新开始分析：${latest.title}\n任务ID：${latest.id}`,
+        `收到分析中的补充，已重新开始分析（${reruns + 1}/2）：${latest.title}\n任务ID：${latest.id}`,
       );
       if (run) await this.options.finishTaskRun?.(run.id, latest.chatId, "analyzing");
       return;

@@ -27,7 +27,7 @@ export class ScanService {
     async retryFilterBatch(id) {
         const batch = this.failedFilterBatches.get(id);
         if (!batch)
-            return "筛选批次已过期或已处理";
+            return "筛选批次已过期或已操作";
         this.failedFilterBatches.delete(id);
         try {
             await this.handlePolledBatchJob(batch.messages, new AbortController().signal);
@@ -40,11 +40,16 @@ export class ScanService {
     async skipFilterBatch(id) {
         const batch = this.failedFilterBatches.get(id);
         if (!batch)
-            return "筛选批次已过期或已处理";
+            return "筛选批次已过期或已操作";
         this.failedFilterBatches.delete(id);
         for (const message of batch.messages)
             await this.options.markProcessed(message);
-        return `已跳过筛选：${batch.messages.length} 条`;
+        this.options.logger.info("filter batch skipped", {
+            batchId: id,
+            chatId: batch.chatId,
+            count: batch.messages.length,
+        });
+        return `已跳过本轮：${batch.messages.length} 条（未执行，且不再重试）`;
     }
     async handlePolledBatch(messages) {
         let failed = false;
