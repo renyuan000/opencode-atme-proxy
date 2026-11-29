@@ -671,6 +671,8 @@ export class ProxyRuntime {
             sendToApprover: (text) => this.sendToApprover(text),
             sendToOwner: (text) => this.sendToOwner(text),
             sendOwnerNotification: (view) => this.notificationService.sendOwnerNotification(view),
+            sendOwnerNotificationResult: (view) => this.notificationService.sendOwnerNotificationResult(view),
+            linkTaskMessage: (chatId, messageId, taskId) => this.taskLinks.linkMessage(chatId, messageId, taskId),
             startTaskRun: async (input) => this.taskLinks.startRun(input),
             attachTaskRunSession: async (runId, sessionId, chatId) => this.taskLinks.attachRunSession(chatId, runId, sessionId),
             finishTaskRun: async (runId, chatId, status) => this.taskLinks.finishRun(chatId, runId, status),

@@ -53,6 +53,8 @@ export interface ExecutionServiceOptions {
   sendToApprover(text: string): Promise<boolean>;
   sendToOwner(text: string): Promise<boolean>;
   sendOwnerNotification?(view: NotificationView): Promise<boolean>;
+  sendOwnerNotificationResult?(view: NotificationView): Promise<{ ok: boolean; messageId?: string }>;
+  linkTaskMessage?(chatId: string, messageId: string, taskId: string): Promise<void>;
   startTaskRun?(input: { taskId: string; chatId: string; role: string; stage: string }): Promise<TaskRun>;
   attachTaskRunSession?(runId: string, sessionId: string, chatId: string): Promise<unknown>;
   finishTaskRun?(runId: string, chatId: string, status: string): Promise<unknown>;
@@ -75,9 +77,9 @@ export class ExecutionService {
     footer: string;
   }): Promise<void> {
     const group = input.task.chatName?.trim() || "群";
-    if (this.options.sendOwnerNotification) {
+    if (this.options.sendOwnerNotification || this.options.sendOwnerNotificationResult) {
       try {
-        const sent = await this.options.sendOwnerNotification({
+        const view: NotificationView = {
           title: `${input.title} · ${group}`,
           headerMeta: { right: input.task.state },
           sections: [
@@ -95,8 +97,16 @@ export class ExecutionService {
             ...input.actions,
             { label: "删除", action: "task_delete_request", taskId: input.task.id, type: "danger" },
           ],
-        });
-        if (sent) return;
+        };
+        const result = this.options.sendOwnerNotificationResult
+          ? await this.options.sendOwnerNotificationResult(view)
+          : { ok: await this.options.sendOwnerNotification!(view) };
+        if (result.ok) {
+          if (result.messageId) {
+            await this.options.linkTaskMessage?.(input.task.chatId, result.messageId, input.task.id);
+          }
+          return;
+        }
       } catch {
         // fall back to text
       }

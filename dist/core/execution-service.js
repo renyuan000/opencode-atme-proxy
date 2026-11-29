@@ -12,9 +12,9 @@ export class ExecutionService {
     }
     async notifyTaskAction(input) {
         const group = input.task.chatName?.trim() || "群";
-        if (this.options.sendOwnerNotification) {
+        if (this.options.sendOwnerNotification || this.options.sendOwnerNotificationResult) {
             try {
-                const sent = await this.options.sendOwnerNotification({
+                const view = {
                     title: `${input.title} · ${group}`,
                     headerMeta: { right: input.task.state },
                     sections: [
@@ -32,9 +32,16 @@ export class ExecutionService {
                         ...input.actions,
                         { label: "删除", action: "task_delete_request", taskId: input.task.id, type: "danger" },
                     ],
-                });
-                if (sent)
+                };
+                const result = this.options.sendOwnerNotificationResult
+                    ? await this.options.sendOwnerNotificationResult(view)
+                    : { ok: await this.options.sendOwnerNotification(view) };
+                if (result.ok) {
+                    if (result.messageId) {
+                        await this.options.linkTaskMessage?.(input.task.chatId, result.messageId, input.task.id);
+                    }
                     return;
+                }
             }
             catch {
                 // fall back to text

@@ -48,6 +48,11 @@ export interface ExecutionServiceOptions {
     sendToApprover(text: string): Promise<boolean>;
     sendToOwner(text: string): Promise<boolean>;
     sendOwnerNotification?(view: NotificationView): Promise<boolean>;
+    sendOwnerNotificationResult?(view: NotificationView): Promise<{
+        ok: boolean;
+        messageId?: string;
+    }>;
+    linkTaskMessage?(chatId: string, messageId: string, taskId: string): Promise<void>;
     startTaskRun?(input: {
         taskId: string;
         chatId: string;
