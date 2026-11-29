@@ -243,6 +243,14 @@ export interface RuntimeOptions {
   llm?: LlmClient;
 }
 
+interface MentionDecision {
+  id: string;
+  createdAt: number;
+  message: IncomingMessage;
+  intent: BotIntent;
+  mode: "decision" | "notify";
+}
+
 export class ProxyRuntime {
   private readonly logger: Logger;
   private readonly config: AppConfig;
@@ -311,6 +319,7 @@ export class ProxyRuntime {
   private readonly groupSummaryFailureUntil = new Map<string, number>();
   private readonly blockedDirectAlerts = new Map<string, number>();
   private readonly messageControllers = new Map<string, AbortController>();
+  private readonly mentionDecisions = new Map<string, MentionDecision>();
   private recoveryPromise?: Promise<void>;
   private readonly missingProjectNotices = new Map<string, number>();
   private readonly memory: ScopedMemory;
@@ -1052,6 +1061,8 @@ export class ProxyRuntime {
         ),
       sendToOwner: (text, sourceMessageId) => this.sendToOwner(text, sourceMessageId),
       sendToApprover: (text) => this.sendToApprover(text),
+      sendDecisionCard: (message, intent, mode, analysis) =>
+        this.sendMentionDecision(message, intent, mode, analysis),
       safeReply: (message, text) => this.safeReply(message, text),
       markProcessed: (message) => this.markProcessed(message),
       rememberFromMention: (message, intent, analysis) =>
@@ -3763,6 +3774,9 @@ export class ProxyRuntime {
     if (action.action.startsWith("attention_")) {
       return this.onAttentionAction(action);
     }
+    if (action.action.startsWith("mention_")) {
+      return this.onMentionDecisionAction(action);
+    }
     if (
       action.action === "task_reanalyze" ||
       action.action === "task_archive" ||
@@ -3790,6 +3804,83 @@ export class ProxyRuntime {
       return { ok: true, toast: result, ...(card?.kind === "card" ? { card: card.card } : {}) };
     }
     return this.approvalService.onAction(action);
+  }
+
+  private async sendMentionDecision(
+    message: IncomingMessage,
+    intent: BotIntent,
+    mode: "decision" | "notify",
+    analysis?: string,
+  ): Promise<boolean> {
+    const now = Date.now();
+    for (const [key, value] of this.mentionDecisions) {
+      if (now - value.createdAt > 24 * 3600_000) this.mentionDecisions.delete(key);
+    }
+    const id = `mention_${now}_${Math.random().toString(36).slice(2, 8)}`;
+    this.mentionDecisions.set(id, { id, createdAt: now, message, intent, mode });
+    const group = message.chat.name ?? message.chat.id;
+    const text = [
+      mode === "decision" ? "群里有人 @机器人，需要你判断是否要做" : "群里有人 @机器人，仅需你知会",
+      `类型：${intent.kind}`,
+      `来源：${group} / ${message.sender.displayName ?? message.sender.id}`,
+      `群聊：https://applink.feishu.cn/client/chat/open?openChatId=${encodeURIComponent(message.chat.id)}`,
+      `内容：${truncate(intent.summary ?? message.text, 240)}`,
+      `判断：${intent.reason}`,
+      ...(intent.suggestedAction ? [`建议：${intent.suggestedAction}`] : []),
+      ...(analysis ? [`分析：\n${analysis}`] : []),
+    ].join("\n");
+    if (!this.options.platform.renderNotification) return this.sendToOwner(text, message.messageId);
+    const view = {
+      title: `${mode === "decision" ? "需要你判断" : "群消息知会"} · ${group}`,
+      headerMeta: { right: intent.kind },
+      sections: [
+        {
+          title: intent.summary ?? truncate(message.text, 120),
+          meta: mode === "decision" ? "待判断" : "仅知会",
+          detail: [
+            `来源：${group} / ${message.sender.displayName ?? message.sender.id}`,
+            `判断：${intent.reason}`,
+            ...(intent.suggestedAction ? [`建议：${intent.suggestedAction}`] : []),
+            ...(analysis ? [`分析：${truncate(analysis, 600)}`] : []),
+          ].join("\n"),
+          ...(message.messageLink ? { link: { label: "查看原消息", url: message.messageLink } } : {}),
+        },
+      ],
+      footer: "建任务只进入分析，不直接开发或承诺。",
+      actions: [
+        { label: "建任务并分析", action: "mention_task", taskId: id, type: "primary" as const },
+        { label: "仅知会", action: "mention_ack", taskId: id },
+        { label: "忽略", action: "mention_ignore", taskId: id },
+      ],
+    };
+    const rendered = this.options.platform.renderNotification(view);
+    if (rendered.kind !== "card") return this.sendToOwner(text, message.messageId);
+    const ownerId = this.ownerOpenId();
+    if (!ownerId) return false;
+    await this.sendLimiter.take();
+    await this.options.platform.send({ kind: "user", userId: ownerId }, rendered);
+    return true;
+  }
+
+  private async onMentionDecisionAction(action: PlatformAction): Promise<PlatformActionResult> {
+    if (!(await this.approvalService.isAuthorizedActor(action.actor))) {
+      return { ok: false, toast: "无权操作" };
+    }
+    const batch = this.mentionDecisions.get(action.taskId);
+    if (!batch) return { ok: false, toast: "判断项已过期或已处理" };
+    this.mentionDecisions.delete(action.taskId);
+    if (action.action === "mention_ack") return { ok: true, toast: "已仅知会，未建任务" };
+    if (action.action === "mention_ignore") return { ok: true, toast: "已忽略，未建任务" };
+    if (action.action === "mention_task") {
+      const task = await this.taskService.ensureTask(
+        batch.message,
+        undefined,
+        "mention_bot",
+        { autoAnalyze: true },
+      );
+      return { ok: true, toast: task ? `已建任务并开始分析：${task.id}` : "建任务失败" };
+    }
+    return { ok: false, toast: "未知操作" };
   }
 
   private async onAttentionAction(action: PlatformAction): Promise<PlatformActionResult> {

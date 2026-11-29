@@ -81,6 +81,7 @@ export declare class ProxyRuntime {
     private readonly groupSummaryFailureUntil;
     private readonly blockedDirectAlerts;
     private readonly messageControllers;
+    private readonly mentionDecisions;
     private recoveryPromise?;
     private readonly missingProjectNotices;
     private readonly memory;
@@ -193,6 +194,8 @@ export declare class ProxyRuntime {
     private onReconnected;
     private sweepExpiredApprovals;
     private onAction;
+    private sendMentionDecision;
+    private onMentionDecisionAction;
     private onAttentionAction;
     private onFilterFailureAction;
     private onTaskNoticeAction;

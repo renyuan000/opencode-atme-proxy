@@ -77,7 +77,10 @@ export class BotMentionFlow {
             return;
         }
         if (decision.action === "notify_owner" || decision.action === "need_decision") {
-            const notified = await this.sendOwnerDecisionCard(message, intent, decision.action === "notify_owner" ? "notify" : "decision", decision.analysis);
+            const mode = decision.action === "notify_owner" ? "notify" : "decision";
+            const notified = this.options.sendDecisionCard
+                ? await this.options.sendDecisionCard(message, intent, mode, decision.analysis)
+                : await this.sendOwnerDecisionCard(message, intent, mode, decision.analysis);
             if (notified)
                 this.options.rememberOwnerTarget(message);
             this.options.rememberFromMention(message, intent, decision.analysis);
