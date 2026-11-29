@@ -3426,23 +3426,23 @@ export class ProxyRuntime {
   private async handleMessage(message: IncomingMessage, signal: AbortSignal): Promise<void> {
     const mentionMe = this.isMentionMe(message);
     const mentionBot = this.isMentionBot(message);
-    if (mentionBot) {
-      await this.handleBotMention(message, signal);
-      return;
-    }
-    if (mentionMe) {
-      await this.handleMeMention(message, signal);
+    if (mentionBot || mentionMe) {
+      if (await this.handleGroupTaskIntent(message)) return;
+      if (mentionBot) {
+        await this.handleBotMention(message, signal);
+      } else {
+        await this.handleMeMention(message, signal);
+      }
       return;
     }
     if (this.pollingEnabled) return;
     await this.handleGroupScan(message, signal);
   }
 
-  private async handleBotMention(
+  private handleBotMention(
     message: IncomingMessage,
     signal: AbortSignal,
   ): Promise<void> {
-    if (await this.handleGroupTaskIntent(message)) return;
     return this.botMentionFlow.handle(message, signal);
   }
 

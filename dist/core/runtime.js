@@ -3071,21 +3071,22 @@ export class ProxyRuntime {
     async handleMessage(message, signal) {
         const mentionMe = this.isMentionMe(message);
         const mentionBot = this.isMentionBot(message);
-        if (mentionBot) {
-            await this.handleBotMention(message, signal);
-            return;
-        }
-        if (mentionMe) {
-            await this.handleMeMention(message, signal);
+        if (mentionBot || mentionMe) {
+            if (await this.handleGroupTaskIntent(message))
+                return;
+            if (mentionBot) {
+                await this.handleBotMention(message, signal);
+            }
+            else {
+                await this.handleMeMention(message, signal);
+            }
             return;
         }
         if (this.pollingEnabled)
             return;
         await this.handleGroupScan(message, signal);
     }
-    async handleBotMention(message, signal) {
-        if (await this.handleGroupTaskIntent(message))
-            return;
+    handleBotMention(message, signal) {
         return this.botMentionFlow.handle(message, signal);
     }
     async restoreTombstone(tombstone) {
