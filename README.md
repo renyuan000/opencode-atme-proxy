@@ -570,7 +570,12 @@ groups/<群名__短ID>/
     "maxChars": 320,
     "detailMaxChars": 2000,
     "ackDelayMs": 2000,
-    "ackReaction": "OK"
+    "ackReaction": "OK",
+    "fastReply": {
+      "enabled": false,
+      "maxChars": 160,
+      "minConfidence": 0.85
+    }
   },
   "policy": {
     "autoReplyOnMention": false,
@@ -584,6 +589,7 @@ groups/<群名__短ID>/
 - `concurrency.scanConcurrency`：同一群批量筛选的并发数，默认 1，避免重复上下文。
 - `reply.defaultStyle`：默认极简；检测到“详细”等触发词才展开。
 - `policy.autoReplyOnMention`：默认关闭，所有 @我 先请示。
+- `reply.fastReply`：可选的小问题快速回复阈值；默认关闭。只有非 task、短文本、高置信度且不含承诺/排期/上线/修改等承诺词时才直接回复，其余仍走审批。
 
 ### 架构
 
