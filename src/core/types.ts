@@ -305,6 +305,7 @@ export interface NotificationSection {
   quote?: string;
   detail?: string;
   link?: { label: string; url: string };
+  actions?: NotificationAction[];
 }
 
 export interface NotificationHeaderMeta {

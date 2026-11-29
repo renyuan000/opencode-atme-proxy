@@ -110,3 +110,37 @@ test("notification card renders action buttons", () => {
   assert.equal(action.actions[0].value.t, "task_1");
   assert.equal(action.actions[1].value.a, "candidate_skip");
 });
+
+test("section actions render directly under each task", () => {
+  const rendered = card(
+    renderNotificationCard(
+      view({
+        headerMeta: { right: "needs_info · 2 条" },
+        sections: [
+          {
+            title: "任务 A",
+            meta: "needs_info",
+            actions: [
+              { label: "重新分析", action: "task_reanalyze", taskId: "task_a" },
+              { label: "删除", action: "task_delete_request", taskId: "task_a", type: "danger" },
+            ],
+          },
+          {
+            title: "任务 B",
+            meta: "awaiting_approval",
+            actions: [
+              { label: "重新分析", action: "task_reanalyze", taskId: "task_b" },
+              { label: "删除", action: "task_delete_request", taskId: "task_b", type: "danger" },
+            ],
+          },
+        ],
+      }),
+    ),
+  );
+  const actions = rendered.elements.filter((item: any) => item.tag === "action");
+  assert.equal(actions.length, 2);
+  assert.equal(actions[0].actions[0].value.t, "task_a");
+  assert.equal(actions[1].actions[0].value.t, "task_b");
+  assert.equal(actions[0].actions[1].value.a, "task_delete_request");
+  assert.equal(actions[0].actions[1].type, "danger");
+});

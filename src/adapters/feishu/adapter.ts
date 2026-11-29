@@ -853,6 +853,24 @@ function renderNotificationHeaderMeta(
   };
 }
 
+function notificationActionElement(
+  actions: NonNullable<NotificationView["actions"]>,
+): Record<string, unknown> {
+  return {
+    tag: "action",
+    actions: actions.map((item) => ({
+      tag: "button",
+      text: { tag: "plain_text", content: item.label },
+      type: item.type ?? "default",
+      value: {
+        a: item.action,
+        ...(item.taskId ? { t: item.taskId } : {}),
+        ...(item.planHash ? { h: item.planHash } : {}),
+      },
+    })),
+  };
+}
+
 export function renderNotificationCard(view: NotificationView): OutboundMessage {
   const elements: Array<Record<string, unknown>> = [];
   const headerMeta = renderNotificationHeaderMeta(view.headerMeta);
@@ -868,6 +886,7 @@ export function renderNotificationCard(view: NotificationView): OutboundMessage 
     if (section.detail) lines.push(`<font color='grey'>${section.detail}</font>`);
     if (section.link) lines.push(`[${section.link.label}](${section.link.url})`);
     elements.push({ tag: "div", text: { tag: "lark_md", content: lines.join("\n") } });
+    if (section.actions?.length) elements.push(notificationActionElement(section.actions));
   });
   if (view.footer) {
     elements.push({ tag: "div", text: { tag: "lark_md", content: view.footer } });
@@ -878,21 +897,7 @@ export function renderNotificationCard(view: NotificationView): OutboundMessage 
       text: { tag: "lark_md", content: `[${view.link.label}](${view.link.url})` },
     });
   }
-  if (view.actions?.length) {
-    elements.push({
-      tag: "action",
-      actions: view.actions.map((item) => ({
-        tag: "button",
-        text: { tag: "plain_text", content: item.label },
-        type: item.type ?? "default",
-        value: {
-          a: item.action,
-          ...(item.taskId ? { t: item.taskId } : {}),
-          ...(item.planHash ? { h: item.planHash } : {}),
-        },
-      })),
-    });
-  }
+  if (view.actions?.length) elements.push(notificationActionElement(view.actions));
   return {
     kind: "card",
     card: {

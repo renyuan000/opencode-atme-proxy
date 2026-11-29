@@ -260,6 +260,7 @@ export interface NotificationSection {
         label: string;
         url: string;
     };
+    actions?: NotificationAction[];
 }
 export interface NotificationHeaderMeta {
     left?: string;
