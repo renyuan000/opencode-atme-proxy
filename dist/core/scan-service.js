@@ -223,6 +223,12 @@ export class ScanService {
         }
         const id = `attention_${now}_${Math.random().toString(36).slice(2, 8)}`;
         this.attentionBatches.set(id, { id, createdAt: now, message, classification });
+        while (this.attentionBatches.size > 50) {
+            const oldest = [...this.attentionBatches.values()].sort((a, b) => a.createdAt - b.createdAt)[0];
+            if (!oldest)
+                break;
+            this.attentionBatches.delete(oldest.id);
+        }
         return id;
     }
     async sendAttentionNotice(message, classification) {
@@ -521,12 +527,24 @@ export class ScanService {
             sections: highlightedMessages.map((message, index) => {
                 const item = byId.get(message.messageId);
                 const link = messageLinks[index];
+                const attentionId = item?.ownerAttention
+                    ? this.rememberAttention(message, item)
+                    : undefined;
                 return {
                     title: `${formatLocalTime(message.createdAt)} ${senderNames.get(message.messageId) ?? message.sender.id}`,
                     ...(item?.actionability ? { meta: item.actionability } : {}),
                     quote: truncate(message.text.replace(/\s+/g, " "), 160),
                     ...(item?.reason ? { detail: `判断：${truncate(item.reason, 80)}` } : {}),
                     ...(link ? { link: { label: "查看原消息", url: link } } : {}),
+                    ...(attentionId
+                        ? {
+                            actions: [
+                                { label: "建任务并分析", action: "attention_task", taskId: attentionId, type: "primary" },
+                                { label: "仅知会", action: "attention_ack", taskId: attentionId },
+                                { label: "忽略", action: "attention_ignore", taskId: attentionId },
+                            ],
+                        }
+                        : {}),
                 };
             }),
             ...(first
