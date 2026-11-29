@@ -28,6 +28,8 @@ export interface ApprovalServiceOptions {
   ownerOpenId(): string | undefined;
   sendToApprover(text: string): Promise<boolean>;
   sendOwnerNotification?(view: import("./types.js").NotificationView): Promise<boolean>;
+  sendOwnerNotificationResult?(view: import("./types.js").NotificationView): Promise<{ ok: boolean; messageId?: string }>;
+  linkTaskMessage?(chatId: string, messageId: string, taskId: string): Promise<void>;
   approveReply(action: PlatformAction, pending: PendingCard): Promise<boolean>;
   sentReplies: SentReplyStore;
   startExecution(task: TaskRecord, planHash: string): void;
@@ -60,7 +62,7 @@ export class ApprovalService {
       if (task && this.options.sendOwnerNotification) {
         const group = task.chatName?.trim() || "群";
         try {
-          const sent = await this.options.sendOwnerNotification({
+          const view = {
             title: `审批超时 · ${group}`,
             headerMeta: { right: task.state },
             sections: [
@@ -77,10 +79,18 @@ export class ApprovalService {
             actions: [
               { label: "重新分析", action: "task_reanalyze", taskId: task.id },
               { label: "归档/不再提醒", action: "task_archive", taskId: task.id },
-              { label: "删除", action: "task_delete_request", taskId: task.id, type: "danger" },
+              { label: "删除", action: "task_delete_request", taskId: task.id, type: "danger" as const },
             ],
-          });
-          if (sent) continue;
+          };
+          const result = this.options.sendOwnerNotificationResult
+            ? await this.options.sendOwnerNotificationResult(view)
+            : { ok: await this.options.sendOwnerNotification!(view) };
+          if (result.ok) {
+            if (result.messageId) {
+              await this.options.linkTaskMessage?.(task.chatId, result.messageId, task.id);
+            }
+            continue;
+          }
         } catch {
           // fall through to text
         }

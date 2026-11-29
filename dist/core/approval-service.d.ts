@@ -19,6 +19,11 @@ export interface ApprovalServiceOptions {
     ownerOpenId(): string | undefined;
     sendToApprover(text: string): Promise<boolean>;
     sendOwnerNotification?(view: import("./types.js").NotificationView): Promise<boolean>;
+    sendOwnerNotificationResult?(view: import("./types.js").NotificationView): Promise<{
+        ok: boolean;
+        messageId?: string;
+    }>;
+    linkTaskMessage?(chatId: string, messageId: string, taskId: string): Promise<void>;
     approveReply(action: PlatformAction, pending: PendingCard): Promise<boolean>;
     sentReplies: SentReplyStore;
     startExecution(task: TaskRecord, planHash: string): void;

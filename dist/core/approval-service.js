@@ -29,7 +29,7 @@ export class ApprovalService {
             if (task && this.options.sendOwnerNotification) {
                 const group = task.chatName?.trim() || "群";
                 try {
-                    const sent = await this.options.sendOwnerNotification({
+                    const view = {
                         title: `审批超时 · ${group}`,
                         headerMeta: { right: task.state },
                         sections: [
@@ -48,9 +48,16 @@ export class ApprovalService {
                             { label: "归档/不再提醒", action: "task_archive", taskId: task.id },
                             { label: "删除", action: "task_delete_request", taskId: task.id, type: "danger" },
                         ],
-                    });
-                    if (sent)
+                    };
+                    const result = this.options.sendOwnerNotificationResult
+                        ? await this.options.sendOwnerNotificationResult(view)
+                        : { ok: await this.options.sendOwnerNotification(view) };
+                    if (result.ok) {
+                        if (result.messageId) {
+                            await this.options.linkTaskMessage?.(task.chatId, result.messageId, task.id);
+                        }
                         continue;
+                    }
                 }
                 catch {
                     // fall through to text

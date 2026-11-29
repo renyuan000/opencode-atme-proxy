@@ -295,6 +295,8 @@ export class ProxyRuntime {
             ownerOpenId: () => this.ownerOpenId(),
             sendToApprover: (text) => this.sendToApprover(text),
             sendOwnerNotification: (view) => this.notificationService.sendOwnerNotification(view),
+            sendOwnerNotificationResult: (view) => this.notificationService.sendOwnerNotificationResult(view),
+            linkTaskMessage: (chatId, messageId, taskId) => this.taskLinks.linkMessage(chatId, messageId, taskId),
             approveReply: (action, pending) => this.approveReply(action, pending),
             sentReplies: this.sentReplies,
             startExecution: (task, planHash) => {
