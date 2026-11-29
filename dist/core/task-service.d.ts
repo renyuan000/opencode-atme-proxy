@@ -47,6 +47,7 @@ export interface TaskServiceOptions {
     messageLinkFor?(chatId: string, messageId: string): Promise<string | undefined>;
     startAnalysis(task: TaskRecord): void;
     sendToApprover(text: string): Promise<boolean>;
+    sendGroupStatus?(task: TaskRecord, text: string): Promise<boolean>;
     sendOwnerNotification?(view: NotificationView): Promise<boolean>;
     sendOwnerNotificationResult?(view: NotificationView): Promise<{
         ok: boolean;
@@ -80,6 +81,7 @@ export declare class TaskService {
     ensureTask(message: IncomingMessage, classification: Classification | undefined, source: TaskRecord["source"], options?: {
         autoAnalyze?: boolean;
     }): Promise<TaskRecord | undefined>;
+    private notifyLongAnalysis;
     private notifyTaskAction;
     private rememberTaskOutcome;
     private buildAnalysis;
