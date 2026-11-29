@@ -623,7 +623,6 @@ export class ProxyRuntime {
                 });
             },
             sendToApprover: (text) => this.sendToApprover(text),
-            sendGroupStatus: (task, text) => this.sendTaskGroupStatus(task, text),
             sendOwnerNotification: (view) => this.notificationService.sendOwnerNotification(view),
             sendOwnerNotificationResult: (view) => this.notificationService.sendOwnerNotificationResult(view),
             linkTaskMessage: (chatId, messageId, taskId) => this.taskLinks.linkMessage(chatId, messageId, taskId),
@@ -1079,28 +1078,6 @@ export class ProxyRuntime {
     }
     sendToOwner(text, sourceMessageId) {
         return this.notificationService.sendToOwner(text, sourceMessageId);
-    }
-    async sendTaskGroupStatus(task, text) {
-        if (!this.config.platforms.feishu.groups.some((group) => group.chatId === task.chatId))
-            return false;
-        try {
-            await this.sendLimiter.take();
-            const message = { kind: "text", text };
-            if (task.messageIds[0] && this.options.platform.reply) {
-                await this.options.platform.reply({ chatId: task.chatId, messageId: task.messageIds[0] }, message);
-            }
-            else {
-                await this.options.platform.send({ kind: "chat", chatId: task.chatId }, message);
-            }
-            return true;
-        }
-        catch (error) {
-            this.logger.warn("task group status failed", {
-                taskId: task.id,
-                error: toErrorMessage(error),
-            });
-            return false;
-        }
     }
     sendOwnerReply(message, text, replyToMessageId) {
         return this.notificationService.sendOwnerReply(message, text, replyToMessageId ?? message.replyToMessageId);

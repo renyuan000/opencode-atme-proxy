@@ -61,7 +61,6 @@ export interface TaskServiceOptions {
   messageLinkFor?(chatId: string, messageId: string): Promise<string | undefined>;
   startAnalysis(task: TaskRecord): void;
   sendToApprover(text: string): Promise<boolean>;
-  sendGroupStatus?(task: TaskRecord, text: string): Promise<boolean>;
   sendOwnerNotification?(view: NotificationView): Promise<boolean>;
   sendOwnerNotificationResult?(view: NotificationView): Promise<{ ok: boolean; messageId?: string }>;
   linkTaskMessage?(chatId: string, messageId: string, taskId: string): Promise<void>;
@@ -544,16 +543,8 @@ export class TaskService {
   }
 
   private async notifyLongAnalysis(task: TaskRecord): Promise<void> {
-    const latest = await this.options.tasks.get(task.id);
-    if (!latest) return;
-    if (this.options.config.reply.acknowledgeLongTasks && this.options.sendGroupStatus && !latest.groupStatusNotifiedAt) {
-      latest.groupStatusNotifiedAt = Date.now();
-      latest.updatedAt = Date.now();
-      await this.options.tasks.save(latest);
-      await this.options.sendGroupStatus(latest, this.options.config.reply.ackText).catch(() => false);
-    }
     await this.options.sendToApprover(
-      `任务分析已超过 2 分钟，仍在进行：${latest.title}\n任务ID：${latest.id}\n完成后会继续发送审批卡。`,
+      `任务分析已超过 2 分钟，仍在进行：${task.title}\n任务ID：${task.id}\n完成后会继续发送审批卡。`,
     );
   }
 
