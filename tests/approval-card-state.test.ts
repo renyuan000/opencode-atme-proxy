@@ -37,6 +37,17 @@ test("unresolved card has enabled buttons", () => {
   }
 });
 
+test("ignored reply approval is labeled as ignored", () => {
+  const out = renderApprovalCard(view({ resolution: "rejected" }));
+  const card = (out as { card: any }).card;
+  const text = card.elements
+    .filter((element: any) => element.tag === "div")
+    .map((element: any) => element.text.content)
+    .join("\n");
+  assert.match(text, /已忽略/);
+  assert.doesNotMatch(text, /已拒绝/);
+});
+
 test("develop card also exposes reply management", () => {
   const out = renderApprovalCard(view({ mode: "develop" }));
   const card = (out as { card: any }).card;

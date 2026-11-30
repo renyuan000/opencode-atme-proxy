@@ -12,7 +12,24 @@ export class ReplyService {
     constructor(options) {
         this.options = options;
     }
+    replyTarget(message) {
+        if (!message.replyToMessageId)
+            return undefined;
+        return this.options.chatContext.find(`${message.platform}:${message.chat.id}`, [message.replyToMessageId])[0];
+    }
+    isAnswerToOwner(message) {
+        const target = this.replyTarget(message);
+        if (!target || target.senderId !== this.options.ownerOpenId())
+            return false;
+        const text = message.text.replace(/@[^\s]+/g, "").trim();
+        if (/[?？]|吗|请|麻烦|需要你|确认下|帮忙|建议|能否|怎么|是否/.test(text))
+            return false;
+        return /^(对|是|是的|不是|好|好的|收到|可以|行|嗯|已|已经|在|有|没有|不需要|需要|稍等|马上|看群公告|密码|你先|我这边|我看看|确认)/.test(text);
+    }
     async shouldReplyToMention(message, classification) {
+        if (this.isAnswerToOwner(message)) {
+            return { reply: false, reason: "reply to owner is an answer/acknowledgement" };
+        }
         if (detectReplyDepth(message, this.options.replyOptions) === "ack") {
             return { reply: true, reason: "ack" };
         }
@@ -24,6 +41,8 @@ export class ReplyService {
             }
             return { reply: true, reason: "classified" };
         }
+        const replyTarget = this.replyTarget(message);
+        const replyToOwner = Boolean(replyTarget && replyTarget.senderId === this.options.ownerOpenId());
         const recent = this.options.config.context.enabled
             ? this.options.chatContext
                 .recent(`${message.platform}:${message.chat.id}`, 6, message.messageId)
@@ -48,6 +67,10 @@ export class ReplyService {
                         content: JSON.stringify({
                             sender: message.sender.displayName ?? message.sender.id,
                             text: message.text,
+                            replyToOwner,
+                            ...(replyToOwner && replyTarget
+                                ? { replyTo: { sender: replyTarget.senderName ?? replyTarget.senderId, text: truncate(replyTarget.text, 300) } }
+                                : {}),
                             recent,
                         }),
                     },

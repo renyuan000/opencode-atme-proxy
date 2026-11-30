@@ -116,6 +116,8 @@ export declare class ReplyService {
     private readonly options;
     private readonly visionCache;
     constructor(options: ReplyServiceOptions);
+    private replyTarget;
+    private isAnswerToOwner;
     shouldReplyToMention(message: IncomingMessage, classification: Classification | undefined): Promise<{
         reply: boolean;
         reason: string;

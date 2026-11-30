@@ -327,6 +327,30 @@ test("reply necessity can skip a mention", async () => {
   }
 });
 
+test("answer replying to owner does not create a reply approval", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-appr-"));
+  try {
+    const adapter = new Fake();
+    const bridge = new Bridge();
+    const loaded = cfg(dir);
+    (loaded.config.context as any).storeAllGroupMessages = true;
+    const runtime = new ProxyRuntime({ platform: adapter, bridge, loaded });
+    await runtime.start();
+    const owner = mention("m-owner", "代码刚写完，平台还是135吗？是否我自己创建topic？");
+    owner.sender = { platform: "feishu", id: "me", displayName: "任元" };
+    owner.mentions = [];
+    await runtime.ingest(owner);
+    const answer = mention("m-answer", "@用户912037 对135，密码看群公告");
+    answer.replyToMessageId = "m-owner";
+    await runtime.ingest(answer);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(adapter.sent.length, 0);
+    await runtime.stop();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("stale plan hash is rejected", async () => {
   const dir = await mkdtemp(join(tmpdir(), "atme-appr-"));
   try {
