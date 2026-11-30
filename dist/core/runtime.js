@@ -13,7 +13,7 @@ import { ProjectResolver, candidateLogFields } from "./project-resolver.js";
 import { prefilterMessage } from "./prefilter.js";
 import { dangerousBashRules, protectedProjectRules, protectedSourceRules } from "./safety.js";
 import { OpenCodeLlmClient } from "./opencode-llm.js";
-import { selectBurstExtensions, mergeBurst } from "./burst.js";
+import { selectBurstExtensions, selectLateFollowups, mergeBurst } from "./burst.js";
 import { SenderLimiter } from "./sender-limiter.js";
 import { SessionManager } from "./session-manager.js";
 import { ContextService } from "./context-service.js";
@@ -3064,48 +3064,83 @@ export class ProxyRuntime {
         }
         return result;
     }
-    collectLateFollowups(message, knownIds) {
+    async collectLateFollowups(message, knownIds) {
         if (!this.config.context.enabled)
             return [];
         const maxMessages = this.config.context.burstMaxMessages;
         const maxChars = this.config.context.burstMaxChars;
         const recent = this.chatContext.recent(`${message.platform}:${message.chat.id}`, 80, message.messageId);
-        const result = [];
+        const baseIds = new Set([...(message.messageIds ?? []), message.messageId]);
+        const ownerId = this.ownerOpenId();
+        const botId = this.config.platforms.feishu.botOpenId;
+        const toMessage = (item) => ({
+            platform: message.platform,
+            messageId: item.messageId,
+            chat: message.chat,
+            sender: {
+                platform: message.platform,
+                id: item.senderId,
+                ...(item.senderName ? { displayName: item.senderName } : {}),
+            },
+            senderType: "user",
+            text: item.text,
+            mentions: [
+                ...(item.mentionMe && ownerId
+                    ? [{ platform: message.platform, id: ownerId }]
+                    : []),
+                ...(item.mentionBot && botId
+                    ? [{ platform: message.platform, id: botId }]
+                    : []),
+            ],
+            ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
+            ...(item.threadId ? { threadId: item.threadId } : {}),
+            ...(item.attachments ? { attachments: item.attachments } : {}),
+            createdAt: item.at,
+            rawType: "text",
+        });
+        const late = recent.filter((item) => item.at > message.createdAt &&
+            Date.now() - item.at <= 120_000 &&
+            !knownIds.has(item.messageId));
+        const candidates = [];
         let chars = 0;
-        for (const item of recent) {
-            if (result.length >= maxMessages)
+        for (const item of late) {
+            if (candidates.length >= maxMessages)
                 break;
-            if (knownIds.has(item.messageId))
-                continue;
-            if (item.senderId !== message.sender.id)
-                continue;
-            if (item.at <= message.createdAt)
-                continue;
-            if (Date.now() - item.at > 120_000)
+            const isCandidate = item.senderId === message.sender.id ||
+                item.mentionMe ||
+                item.mentionBot ||
+                (item.replyToMessageId ? baseIds.has(item.replyToMessageId) : false);
+            if (!isCandidate)
                 continue;
             chars += item.text.length;
             if (chars > maxChars)
                 break;
-            result.push({
-                platform: message.platform,
-                messageId: item.messageId,
-                chat: message.chat,
-                sender: {
-                    platform: message.platform,
-                    id: item.senderId,
-                    ...(item.senderName ? { displayName: item.senderName } : {}),
-                },
-                senderType: "user",
-                text: item.text,
-                mentions: [],
-                ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
-                ...(item.threadId ? { threadId: item.threadId } : {}),
-                ...(item.attachments ? { attachments: item.attachments } : {}),
-                createdAt: item.at,
-                rawType: "text",
+            candidates.push(toMessage(item));
+        }
+        if (candidates.length === 0)
+            return [];
+        const candidateIds = new Set(candidates.map((item) => item.messageId));
+        const context = [
+            ...recent.filter((item) => item.at <= message.createdAt).slice(-4),
+            ...late.filter((item) => !candidateIds.has(item.messageId)),
+        ];
+        const decision = await selectLateFollowups(this.llm, message, candidates, context.map(toMessage), {
+            ...(ownerId ? { ownerOpenId: ownerId } : {}),
+            ...(botId ? { botOpenId: botId } : {}),
+        });
+        if (decision.usedFallback) {
+            this.logger.warn("late followup linking fell back; not merging", {
+                base: message.messageId,
+                candidates: candidates.length,
             });
         }
-        return result;
+        if (decision.rejected.length > 0) {
+            this.logger.info("late followup linking rejected unrelated messages", {
+                base: message.messageId,
+                rejected: decision.rejected.map((item) => item.messageId),
+            });
+        }
+        return decision.selected;
     }
     async waitForBurst(_message, signal) {
         if (!this.config.context.burstGrouping)

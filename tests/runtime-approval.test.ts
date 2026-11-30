@@ -354,7 +354,20 @@ test("answer replying to owner does not create a reply approval", async () => {
 test("late same-sender followups are collectable for mention grouping", async () => {
   const dir = await mkdtemp(join(tmpdir(), "atme-appr-"));
   try {
-    const runtime = new ProxyRuntime({ platform: new Fake(), bridge: new Bridge(), loaded: cfg(dir) });
+    const llm = {
+      async complete() {
+        return {
+          text: JSON.stringify({
+            results: [
+              { message_id: "m-followup", same_matter: true, owner_related: true, merge: true, reason: "补充同一事项" },
+            ],
+          }),
+          usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+          model: "test",
+        };
+      },
+    };
+    const runtime = new ProxyRuntime({ platform: new Fake(), bridge: new Bridge(), loaded: cfg(dir), llm });
     await runtime.start();
     const base = mention("m-base", "第一行");
     base.mentions = [];
@@ -364,7 +377,7 @@ test("late same-sender followups are collectable for mention grouping", async ()
     followup.createdAt = base.createdAt + 1000;
     await runtime.ingest(followup);
     await new Promise((r) => setTimeout(r, 50));
-    const rows = (runtime as any).collectLateFollowups(base, new Set([base.messageId]));
+    const rows = await (runtime as any).collectLateFollowups(base, new Set([base.messageId]));
     assert.deepEqual(rows.map((item: IncomingMessage) => item.messageId), ["m-followup"]);
     await runtime.stop();
   } finally {

@@ -11,7 +11,7 @@ export class MeMentionFlow {
     async handle(message, signal) {
         let { enriched, burst } = await this.options.prepare(message, signal);
         let classification = await this.options.intentService.classifyOne(enriched, signal);
-        const late = this.options.collectFollowups?.(message, new Set(enriched.messageIds ?? [message.messageId])) ?? [];
+        const late = (await this.options.collectFollowups?.(enriched, new Set(enriched.messageIds ?? [message.messageId]))) ?? [];
         if (late.length > 0) {
             enriched = mergeBurst(enriched, late);
             burst = [...burst, ...late];

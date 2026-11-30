@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { selectBurstExtensions } from "../src/core/burst.js";
+import { selectBurstExtensions, selectLateFollowups } from "../src/core/burst.js";
 import type { LlmClient } from "../src/core/relevance.js";
 import type { IncomingMessage } from "../src/core/types.js";
 
@@ -62,4 +62,42 @@ test("falls back to keeping followups when the model fails", async () => {
   const result = await selectBurstExtensions(failing, base, followups);
   assert.equal(result.usedFallback, true);
   assert.deepEqual(result.selected.map((item) => item.messageId), ["m2"]);
+});
+
+test("late followups require same matter and owner relevance", async () => {
+  const base = msg("m1", "@任元 平台还是 135 吗？", 1000);
+  const candidates = [
+    msg("m2", "对135，密码看群公告", 1010),
+    msg("m3", "顺便说下我要去找张雪", 1020),
+    msg("m4", "下午的会改到四点", 1030),
+  ];
+  const result = await selectLateFollowups(
+    llm(JSON.stringify({
+      results: [
+        { message_id: "m2", same_matter: true, owner_related: true, merge: true, reason: "回答 owner 的问题" },
+        { message_id: "m3", same_matter: true, owner_related: false, merge: false, reason: "对别人说" },
+        { message_id: "m4", same_matter: false, owner_related: false, merge: false, reason: "另一个事项" },
+      ],
+    })),
+    base,
+    candidates,
+    [],
+    { ownerOpenId: "owner", botOpenId: "bot" },
+  );
+  assert.deepEqual(result.selected.map((item) => item.messageId), ["m2"]);
+  assert.deepEqual(result.rejected.map((item) => item.messageId), ["m3", "m4"]);
+  assert.equal(result.usedFallback, false);
+});
+
+test("late followup linking does not merge when the model fails", async () => {
+  const base = msg("m1", "@任元 接口改了吗？", 1000);
+  const candidates = [msg("m2", "改完了", 1010)];
+  const failing: LlmClient = {
+    async complete() {
+      throw new Error("boom");
+    },
+  };
+  const result = await selectLateFollowups(failing, base, candidates, []);
+  assert.equal(result.usedFallback, true);
+  assert.deepEqual(result.selected, []);
 });

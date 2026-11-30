@@ -8,3 +8,8 @@ export interface BurstGroupResult {
     usedFallback: boolean;
 }
 export declare function selectBurstExtensions(llm: LlmClient, base: IncomingMessage, candidates: IncomingMessage[]): Promise<BurstGroupResult>;
+export interface LateFollowupOptions {
+    ownerOpenId?: string;
+    botOpenId?: string;
+}
+export declare function selectLateFollowups(llm: LlmClient, base: IncomingMessage, candidates: IncomingMessage[], context: IncomingMessage[], options?: LateFollowupOptions): Promise<BurstGroupResult>;

@@ -25,7 +25,7 @@ export interface MeMentionFlowOptions {
     enriched: IncomingMessage;
     burst: IncomingMessage[];
   }>;
-  collectFollowups?(message: IncomingMessage, knownIds: Set<string>): IncomingMessage[];
+  collectFollowups?(message: IncomingMessage, knownIds: Set<string>): Promise<IncomingMessage[]>;
   markProcessed(message: IncomingMessage): Promise<void>;
   safeReply(message: IncomingMessage, text: string): Promise<boolean>;
   sendToApprover(text: string): Promise<boolean>;
@@ -37,10 +37,10 @@ export class MeMentionFlow {
   async handle(message: IncomingMessage, signal: AbortSignal): Promise<void> {
     let { enriched, burst } = await this.options.prepare(message, signal);
     let classification = await this.options.intentService.classifyOne(enriched, signal);
-    const late = this.options.collectFollowups?.(
-      message,
+    const late = (await this.options.collectFollowups?.(
+      enriched,
       new Set(enriched.messageIds ?? [message.messageId]),
-    ) ?? [];
+    )) ?? [];
     if (late.length > 0) {
       enriched = mergeBurst(enriched, late);
       burst = [...burst, ...late];
