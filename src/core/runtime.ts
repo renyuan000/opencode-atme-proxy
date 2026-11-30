@@ -3536,6 +3536,14 @@ export class ProxyRuntime {
     if (message.sender.id !== this.ownerOpenId()) return false;
     if (!this.asksForAnalysis(message.text)) return false;
     let task = await this.resolveTaskFromMessage(message);
+    if (task && (task.actionability ?? "task") !== "task") {
+      await this.safeReply(
+        message,
+        `这是代答/问答任务，不会转成开发分析\n任务：${task.title}\n任务ID：${task.id}`,
+      );
+      await this.markProcessed(message);
+      return true;
+    }
     if (!task) {
       task = await this.taskService.ensureTask(message, undefined, "mention_bot", {
         autoAnalyze: true,
