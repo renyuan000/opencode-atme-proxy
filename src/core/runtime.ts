@@ -154,7 +154,7 @@ const EXECUTION_PERMISSION: typeof READ_ONLY_PERMISSION = [
 ];
 
 const OWNER_DM_PERMISSION: typeof READ_ONLY_PERMISSION = [
-  { permission: "edit", pattern: "*", action: "deny" },
+  { permission: "edit", pattern: "*", action: "allow" },
   { permission: "bash", pattern: "*", action: "allow" },
   { permission: "webfetch", pattern: "*", action: "allow" },
   { permission: "websearch", pattern: "*", action: "allow" },
