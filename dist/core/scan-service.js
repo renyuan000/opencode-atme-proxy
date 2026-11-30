@@ -1,15 +1,65 @@
 import { extractDocumentText } from "./document.js";
 import { ocrImage } from "./ocr.js";
-import { formatLocalTime, toErrorMessage, truncate } from "./util.js";
+import { formatLocalTime, readJsonFile, toErrorMessage, truncate, writeJsonAtomic } from "./util.js";
 import { describeFilterFailure } from "./filter-error.js";
 export class ScanService {
     options;
     failedFilterBatches = new Map();
     attentionBatches = new Map();
+    failedBatchesLoaded = false;
     constructor(options) {
         this.options = options;
     }
-    rememberFailedBatch(messages, chatId) {
+    groupLabel(chatId, fallback) {
+        return (this.options.chatContext.get(`feishu:${chatId}`)?.chatName ??
+            this.options.config.platforms.feishu.groups.find((group) => group.chatId === chatId)?.name ??
+            fallback ??
+            chatId);
+    }
+    async loadFailedBatches() {
+        if (this.failedBatchesLoaded)
+            return;
+        this.failedBatchesLoaded = true;
+        if (!this.options.stateDir)
+            return;
+        try {
+            const file = `${this.options.stateDir}/filter-retry.json`;
+            const data = await readJsonFile(file, {
+                version: 1,
+                batches: [],
+            });
+            const now = Date.now();
+            for (const batch of data.batches ?? []) {
+                if (!batch?.id || !Array.isArray(batch.messages))
+                    continue;
+                if (now - Number(batch.createdAt ?? 0) > 3600_000)
+                    continue;
+                this.failedFilterBatches.set(batch.id, batch);
+            }
+        }
+        catch (error) {
+            this.options.logger.warn("failed to load filter retry batches", {
+                error: toErrorMessage(error),
+            });
+        }
+    }
+    async flushFailedBatches() {
+        if (!this.options.stateDir)
+            return;
+        try {
+            await writeJsonAtomic(`${this.options.stateDir}/filter-retry.json`, {
+                version: 1,
+                batches: [...this.failedFilterBatches.values()],
+            });
+        }
+        catch (error) {
+            this.options.logger.warn("failed to persist filter retry batches", {
+                error: toErrorMessage(error),
+            });
+        }
+    }
+    async rememberFailedBatch(messages, chatId) {
+        await this.loadFailedBatches();
         const now = Date.now();
         for (const [key, value] of this.failedFilterBatches) {
             if (now - value.createdAt > 3600_000)
@@ -23,13 +73,16 @@ export class ScanService {
                 break;
             this.failedFilterBatches.delete(oldest.id);
         }
+        await this.flushFailedBatches();
         return id;
     }
     async retryFilterBatch(id) {
+        await this.loadFailedBatches();
         const batch = this.failedFilterBatches.get(id);
         if (!batch)
             return "筛选批次已过期或已操作";
         this.failedFilterBatches.delete(id);
+        await this.flushFailedBatches();
         try {
             await this.handlePolledBatchJob(batch.messages, new AbortController().signal);
             return `已重试筛选：${batch.messages.length} 条`;
@@ -39,10 +92,12 @@ export class ScanService {
         }
     }
     async skipFilterBatch(id) {
+        await this.loadFailedBatches();
         const batch = this.failedFilterBatches.get(id);
         if (!batch)
             return "筛选批次已过期或已操作";
         this.failedFilterBatches.delete(id);
+        await this.flushFailedBatches();
         for (const message of batch.messages)
             await this.options.markProcessed(message);
         this.options.logger.info("filter batch skipped", {
@@ -233,7 +288,7 @@ export class ScanService {
     }
     async sendAttentionNotice(message, classification) {
         const id = this.rememberAttention(message, classification);
-        const group = message.chat.name ?? message.chat.id;
+        const group = this.groupLabel(message.chat.id, message.chat.name);
         const text = [
             "群消息需要你关注",
             `群：${group}`,
@@ -365,8 +420,8 @@ export class ScanService {
                 ...(stats.model ? { model: stats.model } : {}),
                 ...(stats.failureTimeoutMs ? { timeoutMs: stats.failureTimeoutMs } : {}),
             };
-            const batchId = this.rememberFailedBatch(enriched, enriched[0]?.chat.id ?? "unknown");
-            const group = enriched[0]?.chat.name ?? enriched[0]?.chat.id ?? "群";
+            const batchId = await this.rememberFailedBatch(enriched, enriched[0]?.chat.id ?? "unknown");
+            const group = this.groupLabel(enriched[0]?.chat.id ?? "unknown", enriched[0]?.chat.name);
             const text = [
                 `筛选失败：${failed.length} 条消息未处理，已暂存待重试。`,
                 `问题：${describeFilterFailure(failure)}`,
@@ -512,10 +567,7 @@ export class ScanService {
             : `本轮 ${messages.length} 条，未识别出与本群职责强相关的消息`;
         const first = messages[0];
         const group = first
-            ? (this.options.chatContext.get(`${first.platform}:${first.chat.id}`)?.chatName ??
-                this.options.config.platforms.feishu.groups.find((item) => item.chatId === first.chat.id)?.name ??
-                first.chat.name ??
-                first.chat.id)
+            ? this.groupLabel(first.chat.id, first.chat.name)
             : "未知群";
         const highlightedMessages = highlighted.slice(0, 8);
         const messageLinks = await Promise.all(highlightedMessages.map((message) => this.resolveMessageLink(message)));

@@ -879,6 +879,7 @@ export class ProxyRuntime {
             config: this.config,
             logger: this.logger.child("scan"),
             logPath: resolveLogFile(this.config),
+            stateDir: this.stateDir,
             relevance: () => this.relevance,
             platform: this.options.platform,
             ownerOpenId: () => this.ownerOpenId(),
@@ -3427,7 +3428,7 @@ export class ProxyRuntime {
         }
         const id = `mention_${now}_${Math.random().toString(36).slice(2, 8)}`;
         this.mentionDecisions.set(id, { id, createdAt: now, message, intent, mode });
-        const group = message.chat.name ?? message.chat.id;
+        const group = await this.chatLabel(message).catch(() => message.chat.name ?? message.chat.id);
         const text = [
             mode === "decision" ? "群里有人 @机器人，需要你判断是否要做" : "群里有人 @机器人，仅需你知会",
             `类型：${intent.kind}`,
@@ -3519,7 +3520,27 @@ export class ProxyRuntime {
             return { ok: true, toast: result };
         }
         if (action.action === "task_delete_cancel") {
-            return { ok: true, toast: "已取消删除" };
+            const group = task.chatName?.trim() || "群";
+            const view = {
+                title: `任务 · ${group}`,
+                headerMeta: { right: task.state },
+                sections: [
+                    {
+                        title: task.title,
+                        meta: task.state,
+                        detail: "已取消删除；任务仍在，可重新分析、归档或删除。",
+                        ...(task.messageLink ? { link: { label: "查看原消息", url: task.messageLink } } : {}),
+                    },
+                ],
+                footer: `任务ID：${task.id}`,
+                actions: [
+                    { label: "重新分析", action: "task_reanalyze", taskId: task.id },
+                    { label: "归档/不再提醒", action: "task_archive", taskId: task.id },
+                    { label: "删除", action: "task_delete_request", taskId: task.id, type: "danger" },
+                ],
+            };
+            const rendered = this.options.platform.renderNotification?.(view);
+            return { ok: true, toast: "已取消删除", ...(rendered?.kind === "card" ? { card: rendered.card } : {}) };
         }
         if (action.action === "task_delete_request") {
             const group = task.chatName?.trim() || "群";
@@ -3550,7 +3571,25 @@ export class ProxyRuntime {
         }
         if (action.action === "task_delete_confirm") {
             const result = await this.purgeTaskIds([task.id], "owner_card_delete", action.messageId ? [action.messageId] : []);
-            return { ok: true, toast: result };
+            const deleted = result.startsWith("已清理任务：") && !result.startsWith("已清理任务：0");
+            if (!deleted)
+                return { ok: true, toast: result };
+            const group = task.chatName?.trim() || "群";
+            const view = {
+                title: `已删除任务 · ${group}`,
+                headerMeta: { right: "已删除" },
+                sections: [
+                    {
+                        title: task.title,
+                        meta: "tombstone",
+                        detail: "任务已从列表移除；tombstone、源消息链接和审计仍保留。回复此卡可恢复。",
+                    },
+                ],
+                footer: `任务ID：${task.id}`,
+                actions: [],
+            };
+            const rendered = this.options.platform.renderNotification?.(view);
+            return { ok: true, toast: result, ...(rendered?.kind === "card" ? { card: rendered.card } : {}) };
         }
         if (action.action === "task_archive") {
             task.archivedAt = Date.now();

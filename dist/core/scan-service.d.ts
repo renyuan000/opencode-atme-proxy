@@ -32,12 +32,17 @@ export interface ScanServiceOptions {
     sendToOwner(text: string): Promise<boolean>;
     sendOwnerNotification?(view: NotificationView): Promise<boolean>;
     logPath?: string;
+    stateDir?: string;
 }
 export declare class ScanService {
     private readonly options;
     private readonly failedFilterBatches;
     private readonly attentionBatches;
+    private failedBatchesLoaded;
     constructor(options: ScanServiceOptions);
+    private groupLabel;
+    private loadFailedBatches;
+    private flushFailedBatches;
     private rememberFailedBatch;
     retryFilterBatch(id: string): Promise<string>;
     skipFilterBatch(id: string): Promise<string>;
