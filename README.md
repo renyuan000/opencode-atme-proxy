@@ -674,6 +674,16 @@ P2：
 仓库提供 `scripts/session-cleanup.mjs`。先做只读审计，确认哪些 session 空闲或异常：
 
 ```bash
+# 只读审计 session store 与 task_links/task_runs 引用关系
+node scripts/session-stale-audit.mjs \
+  --state-dir /root/.local/state/opencode-atme-proxy \
+  --days 7
+```
+
+`stale-review` 只是候选，active 未知时会明确标出；不会删除、不会归档。
+
+
+```bash
 node scripts/session-cleanup.mjs audit \
   --directory /mnt/d/Work/source/go-projects/net-inspect/npb-transform.git \
   --all
