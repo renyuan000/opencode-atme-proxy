@@ -35,6 +35,7 @@ A platform-agnostic, approval-gated bot framework that turns chat messages into 
 - **分析中补充**：分析运行中追加补充会记录到任务，本轮结束后自动重跑一次；不会向正在运行的 OpenCode prompt 硬塞消息。分析超过 2 分钟会私聊提醒一次。
 - **链式回复**：候选卡、补充确认、分析启动回复和审批卡都会映射回 taskId；回复这些消息的任意一层都能继续补充分析。
 - **群内分析**：owner 在群里 @机器人 或引用群消息并 @机器人，说“分析一下/检查一下/开发/修改/怎么做”时，会复用已有任务或创建任务并启动分析；开发/修改仍走审批卡确认。
+- **owner 文件下载**：owner 在群聊或私聊明确说“下载/保存/找到文件放到某目录”，代理会从当前群上下文找最近文件，通过飞书 `message_id + file_key` 下载到群工作空间内的目标目录；不依赖 OpenCode 猜测飞书 API。
 - **任务归档**：默认 14 天未处理的 `candidate`、90 天未更新的 `needs_info`、30 天的待审批、90 天的终态任务自动归档；只写 `archivedAt`，不删除任务、审计和分析文件。
 - **任务映射**：每群 `cache/state.db` 保存任务快照、消息/卡片到 taskId 的映射、session 到 taskId 的多对一映射、任务通知和生命周期事件；SQLite 为运行时事实源，旧 JSON 只做一次性导入。
 - **私聊承接**：候选/审批通知会记录 `task_notifications`；私聊 prompt 注入最近通知摘要，普通 DM 的“刚才/继续/补充/这个文档”等指代可在私聊 active task 上继续处理。
