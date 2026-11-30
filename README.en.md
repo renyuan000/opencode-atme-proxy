@@ -4,6 +4,8 @@
 
 [中文](README.md) · English
 
+> If this project helps you, you can [sponsor it](docs/SPONSOR.md).
+
 **One line: turn Feishu/Lark group requests into approved development tasks executed by OpenCode.**
 
 ## Who it is for

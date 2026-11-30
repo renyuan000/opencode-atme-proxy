@@ -6,6 +6,8 @@
 
 [中文](README.md) · [English](README.en.md)
 
+> 如果这个项目对你有帮助，可以 [赞助](docs/SPONSOR.md)。
+
 ## 先看这里
 
 **适合你，如果你：**
