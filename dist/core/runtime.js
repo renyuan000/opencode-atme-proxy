@@ -223,6 +223,8 @@ export class ProxyRuntime {
     mentionDecisions = new Map();
     pendingDeleteViews = new Map();
     mentionDecisionsLoaded = false;
+    fileDownloadsLoaded = false;
+    fileDownloads = new Map();
     recoveryPromise;
     missingProjectNotices = new Map();
     memory;
@@ -3190,6 +3192,40 @@ export class ProxyRuntime {
                 task.approvalMessageId === replyTo ||
                 task.supplements?.some((item) => item.messageId === replyTo)));
     }
+    fileDownloadKey(messageId, fileKey) {
+        return `${messageId}:${fileKey}`;
+    }
+    localDay(ts = Date.now()) {
+        const date = new Date(ts);
+        return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    }
+    async loadFileDownloads() {
+        if (this.fileDownloadsLoaded)
+            return;
+        this.fileDownloadsLoaded = true;
+        try {
+            const data = await readJsonFile(join(this.stateDir, "file-downloads.json"), { version: 1, records: [] });
+            for (const record of data.records ?? []) {
+                if (!record?.messageId || !record.fileKey || !record.path)
+                    continue;
+                this.fileDownloads.set(this.fileDownloadKey(record.messageId, record.fileKey), record);
+            }
+        }
+        catch (error) {
+            this.logger.warn("failed to load file download records", { error: toErrorMessage(error) });
+        }
+    }
+    async flushFileDownloads() {
+        try {
+            await writeJsonAtomic(join(this.stateDir, "file-downloads.json"), {
+                version: 1,
+                records: [...this.fileDownloads.values()],
+            });
+        }
+        catch (error) {
+            this.logger.warn("failed to persist file download records", { error: toErrorMessage(error) });
+        }
+    }
     isFileDownloadRequest(text) {
         return /(下载|保存|放到|存到|拿到|找).{0,20}(文件|文档|附件)|(文件|文档|附件).{0,20}(下载|保存|放到|存到|拿到)|(群|文件|文档).{0,30}(下载|保存|放到|存到|拿到)/i.test(text);
     }
@@ -3198,6 +3234,7 @@ export class ProxyRuntime {
             return false;
         if (!this.isFileDownloadRequest(message.text))
             return false;
+        await this.loadFileDownloads();
         if (!this.options.platform.fetchResource) {
             await this.safeReply(message, "当前平台没有文件下载能力");
             await this.markProcessed(message);
@@ -3238,6 +3275,15 @@ export class ProxyRuntime {
             }
             if (picked !== undefined)
                 selected = files[picked];
+        }
+        const recordKey = this.fileDownloadKey(selected.messageId, selected.attachment.key);
+        const previousDownload = this.fileDownloads.get(recordKey);
+        if (previousDownload &&
+            this.localDay(previousDownload.downloadedAt) === this.localDay() &&
+            await stat(previousDownload.path).then(() => true).catch(() => false)) {
+            await this.safeReply(message, `今天已经下载过，不重复下载\n${previousDownload.path}`);
+            await this.markProcessed(message);
+            return true;
         }
         const rawTarget = message.text.match(/(?:下载到|保存到|放到|存到|拿到)\s*([^\s，。；;]+)/)?.[1]
             ?.replace(/[下目录]+$/, "")
@@ -3296,6 +3342,14 @@ export class ProxyRuntime {
             const resource = await this.options.platform.fetchResource(selected.messageId, selected.attachment.key, "file");
             await mkdir(targetDir, { recursive: true });
             await writeFile(targetPath, resource.data);
+            this.fileDownloads.set(recordKey, {
+                messageId: selected.messageId,
+                fileKey: selected.attachment.key,
+                path: targetPath,
+                downloadedAt: Date.now(),
+                bytes: resource.data.length,
+            });
+            await this.flushFileDownloads();
             await this.safeReply(message, `${createdDir ? `已创建目录：${targetDir}\n` : ""}文件已下载\n${targetPath}\n大小：${resource.data.length} 字节`);
             await this.audit.append({
                 actor: { system: true },
