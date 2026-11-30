@@ -130,7 +130,7 @@ export async function selectLateFollowups(llm, base, candidates, context, option
             const decision = byId.get(candidate.messageId);
             const merge = decision?.same_matter === true &&
                 decision.owner_related === true &&
-                decision.merge !== false;
+                decision.merge === true;
             if (decision && merge)
                 selected.push(candidate);
             else

@@ -180,7 +180,7 @@ export async function selectLateFollowups(
       const merge =
         decision?.same_matter === true &&
         decision.owner_related === true &&
-        decision.merge !== false;
+        decision.merge === true;
       if (decision && merge) selected.push(candidate);
       else rejected.push(candidate);
     }
