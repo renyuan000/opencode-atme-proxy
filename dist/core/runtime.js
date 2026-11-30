@@ -2778,8 +2778,9 @@ export class ProxyRuntime {
         const group = task.chatName ?? this.config.platforms.feishu.groups.find((item) => item.chatId === task.chatId)?.name ?? "未知群";
         const taskLine = `任务：${task.title}`;
         const contextLine = `任务ID：${task.id}\n群：${group}`;
+        const canAnalyze = task.actionability === "task";
         let replyText;
-        if (state === "candidate" && this.asksForAnalysis(message.text)) {
+        if (state === "candidate" && this.asksForAnalysis(message.text) && canAnalyze) {
             this.pending.deleteForTask(task.id);
             await this.pending.flush();
             task.state = "analyzing";
@@ -2793,7 +2794,7 @@ export class ProxyRuntime {
             });
             replyText = `已开始分析\n${taskLine}\n${contextLine}`;
         }
-        else if (state === "awaiting_approval" || state === "needs_info" || state === "failed" || state === "expired") {
+        else if (canAnalyze && (state === "awaiting_approval" || state === "needs_info" || state === "failed" || state === "expired")) {
             this.pending.deleteForTask(task.id);
             await this.pending.flush();
             task.state = "analyzing";
@@ -2818,6 +2819,9 @@ export class ProxyRuntime {
         }
         else if (state === "candidate") {
             replyText = `未启动分析：这是候选任务，需要你明确确认。\n回复 /分析 ${task.id} 或点击「开始分析」按钮。\n${taskLine}\n${contextLine}`;
+        }
+        else if (!canAnalyze && ["awaiting_approval", "needs_info", "failed", "expired"].includes(state)) {
+            replyText = `补充已记录；这是代答/问答任务，不会转成开发分析。\n${taskLine}\n${contextLine}`;
         }
         else {
             replyText = `补充已收到\n${taskLine}\n${contextLine}`;

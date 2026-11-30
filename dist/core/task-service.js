@@ -3,7 +3,7 @@ import { deterministicVerification, mergeVerification, parseVerification, } from
 import { parseAnalysis } from "./analysis.js";
 import { buildAnalysisPrompt } from "./prompts.js";
 import { makeDedupKey } from "./relevance.js";
-import { formatLocalTime, sha256, toErrorMessage, truncate, writeJsonAtomic } from "./util.js";
+import { formatLocalTime, sha256, sleep, toErrorMessage, truncate, writeJsonAtomic } from "./util.js";
 export class TaskService {
     options;
     constructor(options) {
@@ -119,8 +119,10 @@ export class TaskService {
         task.lastAnalyzedAt = Date.now();
         task.updatedAt = Date.now();
         await this.options.tasks.save(task);
-        const latest = await this.options.tasks.get(task.id);
+        let latest = await this.options.tasks.get(task.id);
         if (latest?.analysisPendingAt && latest.analysisPendingAt >= startedAt) {
+            await sleep(1_500);
+            latest = (await this.options.tasks.get(task.id)) ?? latest;
             const reruns = latest.analysisRerunCount ?? 0;
             if (reruns >= 2) {
                 latest.analysisPendingAt = undefined;
