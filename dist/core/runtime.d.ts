@@ -180,6 +180,7 @@ export declare class ProxyRuntime {
     private recentKey;
     private rememberRecent;
     private collectBurst;
+    private collectLateFollowups;
     private waitForBurst;
     private applyBurstGrouping;
     private handleMessage;

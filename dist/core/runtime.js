@@ -841,6 +841,7 @@ export class ProxyRuntime {
                 const burst = await this.applyBurstGrouping(message);
                 return { enriched: mergeBurst(message, burst), burst };
             },
+            collectFollowups: (message, knownIds) => this.collectLateFollowups(message, knownIds),
             markProcessed: (message) => this.markProcessed(message),
             safeReply: (message, text) => this.safeReply(message, text),
             sendToApprover: (text) => this.sendToApprover(text),
@@ -3060,6 +3061,49 @@ export class ProxyRuntime {
                 break;
             result.push(item);
             lastAt = item.createdAt;
+        }
+        return result;
+    }
+    collectLateFollowups(message, knownIds) {
+        if (!this.config.context.enabled)
+            return [];
+        const maxMessages = this.config.context.burstMaxMessages;
+        const maxChars = this.config.context.burstMaxChars;
+        const recent = this.chatContext.recent(`${message.platform}:${message.chat.id}`, 80, message.messageId);
+        const result = [];
+        let chars = 0;
+        for (const item of recent) {
+            if (result.length >= maxMessages)
+                break;
+            if (knownIds.has(item.messageId))
+                continue;
+            if (item.senderId !== message.sender.id)
+                continue;
+            if (item.at <= message.createdAt)
+                continue;
+            if (Date.now() - item.at > 120_000)
+                continue;
+            chars += item.text.length;
+            if (chars > maxChars)
+                break;
+            result.push({
+                platform: message.platform,
+                messageId: item.messageId,
+                chat: message.chat,
+                sender: {
+                    platform: message.platform,
+                    id: item.senderId,
+                    ...(item.senderName ? { displayName: item.senderName } : {}),
+                },
+                senderType: "user",
+                text: item.text,
+                mentions: [],
+                ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
+                ...(item.threadId ? { threadId: item.threadId } : {}),
+                ...(item.attachments ? { attachments: item.attachments } : {}),
+                createdAt: item.at,
+                rawType: "text",
+            });
         }
         return result;
     }

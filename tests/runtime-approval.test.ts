@@ -351,6 +351,27 @@ test("answer replying to owner does not create a reply approval", async () => {
   }
 });
 
+test("late same-sender followups are collectable for mention grouping", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-appr-"));
+  try {
+    const runtime = new ProxyRuntime({ platform: new Fake(), bridge: new Bridge(), loaded: cfg(dir) });
+    await runtime.start();
+    const base = mention("m-base", "第一行");
+    base.mentions = [];
+    await runtime.ingest(base);
+    const followup = mention("m-followup", "第二行补充");
+    followup.mentions = [];
+    followup.createdAt = base.createdAt + 1000;
+    await runtime.ingest(followup);
+    await new Promise((r) => setTimeout(r, 50));
+    const rows = (runtime as any).collectLateFollowups(base, new Set([base.messageId]));
+    assert.deepEqual(rows.map((item: IncomingMessage) => item.messageId), ["m-followup"]);
+    await runtime.stop();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("stale plan hash is rejected", async () => {
   const dir = await mkdtemp(join(tmpdir(), "atme-appr-"));
   try {

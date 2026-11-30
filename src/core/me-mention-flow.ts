@@ -9,6 +9,7 @@ import type { IncomingMessage, TaskRecord } from "./types.js";
 import { detectReplyDepth, detectReplyStyle } from "./reply-style.js";
 import { toErrorMessage, truncate } from "./util.js";
 import { isFastReplyEligible } from "./fast-reply.js";
+import { mergeBurst } from "./burst.js";
 
 const ASSISTANT_LABEL = "（助手代答）";
 
@@ -24,6 +25,7 @@ export interface MeMentionFlowOptions {
     enriched: IncomingMessage;
     burst: IncomingMessage[];
   }>;
+  collectFollowups?(message: IncomingMessage, knownIds: Set<string>): IncomingMessage[];
   markProcessed(message: IncomingMessage): Promise<void>;
   safeReply(message: IncomingMessage, text: string): Promise<boolean>;
   sendToApprover(text: string): Promise<boolean>;
@@ -33,8 +35,22 @@ export class MeMentionFlow {
   constructor(private readonly options: MeMentionFlowOptions) {}
 
   async handle(message: IncomingMessage, signal: AbortSignal): Promise<void> {
-    const { enriched, burst } = await this.options.prepare(message, signal);
-    const classification = await this.options.intentService.classifyOne(enriched, signal);
+    let { enriched, burst } = await this.options.prepare(message, signal);
+    let classification = await this.options.intentService.classifyOne(enriched, signal);
+    const late = this.options.collectFollowups?.(
+      message,
+      new Set(enriched.messageIds ?? [message.messageId]),
+    ) ?? [];
+    if (late.length > 0) {
+      enriched = mergeBurst(enriched, late);
+      burst = [...burst, ...late];
+      classification = await this.options.intentService.classifyOne(enriched, signal);
+      this.options.logger.info("late followups attached to mention", {
+        messageId: message.messageId,
+        count: late.length,
+        messageIds: late.map((item) => item.messageId),
+      });
+    }
     if (
       classification?.actionability === "task" &&
       classification.confidence >= this.options.config.filter.minTaskConfidence
@@ -104,6 +120,7 @@ export class MeMentionFlow {
           details: { messageId: message.messageId, style },
         });
         await this.options.markProcessed(message);
+        for (const followup of burst) await this.options.markProcessed(followup);
         return;
       } catch (error) {
         this.options.logger.error("auto reply failed; falling back to approval", {

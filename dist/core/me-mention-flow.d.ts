@@ -18,6 +18,7 @@ export interface MeMentionFlowOptions {
         enriched: IncomingMessage;
         burst: IncomingMessage[];
     }>;
+    collectFollowups?(message: IncomingMessage, knownIds: Set<string>): IncomingMessage[];
     markProcessed(message: IncomingMessage): Promise<void>;
     safeReply(message: IncomingMessage, text: string): Promise<boolean>;
     sendToApprover(text: string): Promise<boolean>;
