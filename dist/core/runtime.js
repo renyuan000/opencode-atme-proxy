@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { mkdir, readdir, stat } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { resolveLogFile } from "./config.js";
 import { createLogger } from "./logger.js";
 import { OpenAiCompatibleClient, RelevanceService, parseJsonLoose, } from "./relevance.js";
@@ -2882,6 +2882,10 @@ export class ProxyRuntime {
             return;
         this.activeMessageIds.add(dedupKey);
         void this.acknowledge(message);
+        if (await this.handleFileDownloadRequest(message)) {
+            this.activeMessageIds.delete(dedupKey);
+            return;
+        }
         if (await this.handleTaskSupplement(message)) {
             this.activeMessageIds.delete(dedupKey);
             return;
@@ -3186,6 +3190,98 @@ export class ProxyRuntime {
                 task.approvalMessageId === replyTo ||
                 task.supplements?.some((item) => item.messageId === replyTo)));
     }
+    isFileDownloadRequest(text) {
+        return /(下载|保存|放到|存到|拿到|找).{0,20}(文件|文档|附件)|(文件|文档|附件).{0,20}(下载|保存|放到|存到|拿到)|(群|文件|文档).{0,30}(下载|保存|放到|存到|拿到)/i.test(text);
+    }
+    async handleFileDownloadRequest(message) {
+        if (message.sender.id !== this.ownerOpenId())
+            return false;
+        if (!this.isFileDownloadRequest(message.text))
+            return false;
+        if (!this.options.platform.fetchResource) {
+            await this.safeReply(message, "当前平台没有文件下载能力");
+            await this.markProcessed(message);
+            return true;
+        }
+        const ownerId = this.ownerOpenId();
+        const ownerTarget = ownerId ? this.ownerTargets.get(ownerId) : undefined;
+        const group = message.chat.kind === "group"
+            ? this.config.platforms.feishu.groups.find((item) => item.chatId === message.chat.id)
+            : this.findGroupMentionedIn(message.text) ??
+                (ownerTarget
+                    ? this.config.platforms.feishu.groups.find((item) => item.chatId === ownerTarget.chatId)
+                    : undefined);
+        if (!group) {
+            await this.safeReply(message, "请说明要下载哪个群的文件，例如：资产测绘群里的文件下载到 docs/asd");
+            await this.markProcessed(message);
+            return true;
+        }
+        const chatKey = `feishu:${group.chatId}`;
+        const recent = this.chatContext.recent(chatKey, 80);
+        const wantedName = message.text.match(/[^\s，。；;]+?\.(?:md|docx?|pdf|xlsx?|txt|json|zip|tar|gz)/i)?.[0];
+        const files = recent
+            .flatMap((item) => (item.attachments ?? []).filter((attachment) => attachment.kind === "file" && attachment.key).map((attachment) => ({ messageId: item.messageId, attachment, at: item.at })))
+            .filter((item) => !wantedName || (item.attachment.name ?? "").includes(wantedName))
+            .sort((a, b) => b.at - a.at);
+        const selected = files[0];
+        if (!selected) {
+            await this.safeReply(message, `没有在「${group.name ?? group.chatId}」最近上下文中找到文件`);
+            await this.markProcessed(message);
+            return true;
+        }
+        const rawTarget = message.text.match(/(?:下载到|保存到|放到|存到|拿到)\s*([^\s，。；;]+)/)?.[1]
+            ?.replace(/[下目录]+$/, "")
+            .replace(/[，。；;]+$/, "");
+        const workspace = this.groupWorkspace.dirFor(group.chatId) ?? join(this.stateDir, "scratch");
+        const fileName = basename(selected.attachment.name ?? `${selected.messageId}.bin`);
+        let targetPath;
+        if (rawTarget) {
+            if (isAbsolute(rawTarget)) {
+                targetPath = rawTarget.endsWith(sep) || !basename(rawTarget).includes(".") ? join(rawTarget, fileName) : rawTarget;
+            }
+            else {
+                const baseCandidates = [join(workspace, rawTarget), join(workspace, "worktrees", rawTarget), join(workspace, "docs", rawTarget)];
+                let base = baseCandidates[0];
+                for (const candidate of baseCandidates) {
+                    try {
+                        if ((await stat(dirname(candidate))).isDirectory()) {
+                            base = candidate;
+                            break;
+                        }
+                    }
+                    catch {
+                        // try the next workspace-relative candidate
+                    }
+                }
+                targetPath = base.endsWith(sep) || !basename(base).includes(".") ? join(base, fileName) : base;
+            }
+        }
+        else {
+            targetPath = join(workspace, "docs", fileName);
+        }
+        const workspaceRoot = resolve(workspace);
+        if (!resolve(targetPath).startsWith(`${workspaceRoot}${sep}`)) {
+            await this.safeReply(message, "拒绝下载：目标路径不在当前群工作空间内");
+            await this.markProcessed(message);
+            return true;
+        }
+        try {
+            const resource = await this.options.platform.fetchResource(selected.messageId, selected.attachment.key, "file");
+            await mkdir(dirname(targetPath), { recursive: true });
+            await writeFile(targetPath, resource.data);
+            await this.safeReply(message, `文件已下载\n${targetPath}\n大小：${resource.data.length} 字节`);
+            await this.audit.append({
+                actor: { system: true },
+                action: "file_downloaded",
+                details: { chatId: group.chatId, messageId: selected.messageId, targetPath, bytes: resource.data.length },
+            });
+        }
+        catch (error) {
+            await this.safeReply(message, `下载失败：${toErrorMessage(error)}`);
+        }
+        await this.markProcessed(message);
+        return true;
+    }
     isOwnerWorkRequest(text) {
         return /(帮我|请你|麻烦|下载|保存|放到|拿到|检查|修复|改一下|修改|执行|部署|运行|分析|看一下)/.test(text);
     }
@@ -3194,6 +3290,8 @@ export class ProxyRuntime {
             return false;
         if (message.sender.id !== this.ownerOpenId())
             return false;
+        if (await this.handleFileDownloadRequest(message))
+            return true;
         const ownerWork = this.isOwnerWorkRequest(message.text);
         if (!this.asksForAnalysis(message.text) && !ownerWork)
             return false;

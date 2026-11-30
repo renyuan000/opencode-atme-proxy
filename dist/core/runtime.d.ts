@@ -184,6 +184,8 @@ export declare class ProxyRuntime {
     private handleBotMention;
     private restoreTombstone;
     private resolveTaskFromMessage;
+    private isFileDownloadRequest;
+    private handleFileDownloadRequest;
     private isOwnerWorkRequest;
     private handleGroupTaskIntent;
     private handleMeMention;
