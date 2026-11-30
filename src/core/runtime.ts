@@ -1112,6 +1112,7 @@ export class ProxyRuntime {
       sendToApprover: (text) => this.sendToApprover(text),
       sendToOwner: (text) => this.sendToOwner(text),
       sendOwnerNotification: (view) => this.notificationService.sendOwnerNotification(view),
+      chatLabelFor: (chatId) => this.notificationService.fetchChatName(chatId),
     });
   }
 

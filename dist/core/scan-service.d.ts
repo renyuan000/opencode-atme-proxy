@@ -31,6 +31,7 @@ export interface ScanServiceOptions {
     sendToApprover(text: string): Promise<boolean>;
     sendToOwner(text: string): Promise<boolean>;
     sendOwnerNotification?(view: NotificationView): Promise<boolean>;
+    chatLabelFor?(chatId: string): Promise<string | undefined>;
     logPath?: string;
     stateDir?: string;
 }

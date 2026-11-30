@@ -34,6 +34,7 @@ export interface ScanServiceOptions {
   sendToApprover(text: string): Promise<boolean>;
   sendToOwner(text: string): Promise<boolean>;
   sendOwnerNotification?(view: NotificationView): Promise<boolean>;
+  chatLabelFor?(chatId: string): Promise<string | undefined>;
   logPath?: string;
   stateDir?: string;
 }
@@ -59,13 +60,19 @@ export class ScanService {
 
   constructor(private readonly options: ScanServiceOptions) {}
 
-  private groupLabel(chatId: string, fallback?: string): string {
-    return (
+  private async groupLabel(chatId: string, fallback?: string): Promise<string> {
+    const cached =
       this.options.chatContext.get(`feishu:${chatId}`)?.chatName ??
       this.options.config.platforms.feishu.groups.find((group) => group.chatId === chatId)?.name ??
-      fallback ??
-      chatId
-    );
+      fallback;
+    if (cached && cached !== chatId) return cached;
+    try {
+      const resolved = await this.options.chatLabelFor?.(chatId);
+      if (resolved && resolved !== chatId) return resolved;
+    } catch {
+      // keep fallback
+    }
+    return cached ?? chatId;
   }
 
   private async loadFailedBatches(): Promise<void> {
@@ -343,7 +350,7 @@ export class ScanService {
 
   async sendAttentionNotice(message: IncomingMessage, classification: Classification): Promise<boolean> {
     const id = this.rememberAttention(message, classification);
-    const group = this.groupLabel(message.chat.id, message.chat.name);
+    const group = await this.groupLabel(message.chat.id, message.chat.name);
     const text = [
       "群消息需要你关注",
       `群：${group}`,
@@ -484,7 +491,7 @@ export class ScanService {
         ...(stats.failureTimeoutMs ? { timeoutMs: stats.failureTimeoutMs } : {}),
       };
       const batchId = await this.rememberFailedBatch(enriched, enriched[0]?.chat.id ?? "unknown");
-      const group = this.groupLabel(
+      const group = await this.groupLabel(
         enriched[0]?.chat.id ?? "unknown",
         enriched[0]?.chat.name,
       );
@@ -497,21 +504,31 @@ export class ScanService {
         "可直接重试或跳过本轮。",
       ].join("\n");
       if (this.options.sendOwnerNotification) {
+        const failedMessages = enriched.filter((message) => failed.includes(message.messageId));
+        const sections = [
+          {
+            title: "筛选模型失败",
+            meta: failure.kind,
+            detail: [
+              `问题：${describeFilterFailure(failure)}`,
+              `模型：${stats.model || "未知"}`,
+              `技术原因：${truncate(failure.message, 500)}`,
+              log,
+            ].join("\n"),
+          },
+          ...failedMessages.slice(0, 5).map((message) => ({
+            title: message.sender.displayName ?? message.sender.id,
+            meta: formatLocalTime(message.createdAt),
+            quote: truncate(message.text.replace(/\s+/g, " "), 180),
+            ...(message.messageLink
+              ? { link: { label: "查看原消息", url: message.messageLink } }
+              : {}),
+          })),
+        ];
         const sent = await this.options.sendOwnerNotification({
           title: `筛选失败 · ${group}`,
           headerMeta: { right: `${failed.length} 条` },
-          sections: [
-            {
-              title: "筛选模型失败",
-              meta: failure.kind,
-              detail: [
-                `问题：${describeFilterFailure(failure)}`,
-                `模型：${stats.model || "未知"}`,
-                `技术原因：${truncate(failure.message, 500)}`,
-                log,
-              ].join("\n"),
-            },
-          ],
+          sections,
           footer: "批次 1 小时内可操作；不会静默丢弃。",
           actions: [
             { label: "重试本轮", action: "filter_retry", taskId: batchId, type: "primary" },
@@ -647,7 +664,7 @@ export class ScanService {
         : `本轮 ${messages.length} 条，未识别出与本群职责强相关的消息`;
     const first = messages[0];
     const group = first
-      ? this.groupLabel(first.chat.id, first.chat.name)
+      ? await this.groupLabel(first.chat.id, first.chat.name)
       : "未知群";
     const highlightedMessages = highlighted.slice(0, 8);
     const messageLinks = await Promise.all(
