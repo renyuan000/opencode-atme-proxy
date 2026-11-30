@@ -2730,6 +2730,8 @@ export class ProxyRuntime {
             return false;
         if (message.sender.id !== this.ownerOpenId())
             return false;
+        if (this.isMentionBot(message) || this.isMentionMe(message))
+            return false;
         if (/(清理|归档|删除|标记完成|完事|已完成|任务完成)/.test(message.text)) {
             return false;
         }
