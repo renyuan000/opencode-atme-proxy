@@ -76,6 +76,7 @@ export interface TaskServiceOptions {
   finishTaskRun?(runId: string, chatId: string, status: string): Promise<unknown>;
   touchTaskRun?(runId: string, chatId: string): Promise<unknown>;
   sendApproval(task: TaskRecord, analysis: TaskAnalysis): Promise<void>;
+  autoExecute?(task: TaskRecord, analysis: TaskAnalysis): Promise<void>;
 }
 
 export class TaskService {
@@ -303,7 +304,7 @@ export class TaskService {
     message: IncomingMessage,
     classification: Classification | undefined,
     source: TaskRecord["source"],
-    options?: { autoAnalyze?: boolean },
+    options?: { autoAnalyze?: boolean; ownerDirect?: boolean },
   ): Promise<TaskRecord | undefined> {
     const taskHint = classification?.task;
     const title = taskHint?.title ?? truncate(message.text.split("\n")[0] ?? message.text, 60);
@@ -319,8 +320,9 @@ export class TaskService {
     if (existingId) {
       const existing = await this.options.tasks.get(existingId);
       if (existing) {
-        if (!existing.messageIds.includes(message.messageId)) {
-          existing.messageIds.push(message.messageId);
+        if (!existing.messageIds.includes(message.messageId) || options?.ownerDirect) {
+          if (!existing.messageIds.includes(message.messageId)) existing.messageIds.push(message.messageId);
+          if (options?.ownerDirect) existing.ownerDirect = true;
           existing.updatedAt = now;
           await this.options.tasks.save(existing);
         }
@@ -376,6 +378,7 @@ export class TaskService {
         confidence: classification?.confidence ?? 1,
       },
       actionability: classification?.actionability ?? "task",
+      ...(options?.ownerDirect ? { ownerDirect: true } : {}),
       dedupKey,
       state: "analyzing",
       createdAt: now,

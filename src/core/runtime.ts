@@ -833,6 +833,7 @@ export class ProxyRuntime {
         this.taskLinks.finishRun(chatId, runId, status),
       touchTaskRun: async (runId, chatId) => this.taskLinks.touchRun(chatId, runId),
       sendApproval: (task, analysis) => this.sendApproval(task, analysis),
+      autoExecute: (task, analysis) => this.autoExecuteOwnerTask(task, analysis),
     });
     this.executor = new GitExecutor({
       worktreeRoot: join(this.stateDir, "worktrees"),
@@ -3532,10 +3533,15 @@ export class ProxyRuntime {
     );
   }
 
+  private isOwnerWorkRequest(text: string): boolean {
+    return /(帮我|请你|麻烦|下载|保存|放到|拿到|检查|修复|改一下|修改|执行|部署|运行|分析|看一下)/.test(text);
+  }
+
   private async handleGroupTaskIntent(message: IncomingMessage): Promise<boolean> {
     if (message.chat.kind !== "group") return false;
     if (message.sender.id !== this.ownerOpenId()) return false;
-    if (!this.asksForAnalysis(message.text)) return false;
+    const ownerWork = this.isOwnerWorkRequest(message.text);
+    if (!this.asksForAnalysis(message.text) && !ownerWork) return false;
     let task = await this.resolveTaskFromMessage(message);
     if (task && (task.actionability ?? "task") !== "task") {
       await this.safeReply(
@@ -3548,6 +3554,7 @@ export class ProxyRuntime {
     if (!task) {
       task = await this.taskService.ensureTask(message, undefined, "mention_bot", {
         autoAnalyze: true,
+        ownerDirect: true,
       });
       if (!task) return false;
       if (task.state === "candidate") {
@@ -3563,7 +3570,9 @@ export class ProxyRuntime {
       }
       const createdReply = await this.safeReplyResult(
         message,
-        `已开始分析\n任务：${task.title}\n任务ID：${task.id}\n开发/修改会等审批卡确认。`,
+        task.ownerDirect
+          ? `已开始处理\n任务：${task.title}\n任务ID：${task.id}\n完成后发送结果。`
+          : `已开始分析\n任务：${task.title}\n任务ID：${task.id}\n开发/修改会等审批卡确认。`,
       );
       if (createdReply.messageId) {
         await this.taskLinks.linkMessage(task.chatId, createdReply.messageId, task.id);
@@ -3649,6 +3658,32 @@ export class ProxyRuntime {
 
   private analyzeTask(task: TaskRecord): Promise<void> {
     return this.taskService.analyzeTask(task);
+  }
+
+  private async autoExecuteOwnerTask(task: TaskRecord, analysis: TaskAnalysis): Promise<void> {
+    const ownerId = this.ownerOpenId();
+    await this.approvals.append({
+      taskId: task.id,
+      analysisVersion: analysis.version,
+      planHash: analysis.planHash,
+      kind: "develop",
+      decision: "approved",
+      ...(ownerId ? { approvedBy: { platform: "feishu" as const, id: ownerId } } : {}),
+      decidedAt: Date.now(),
+      createdAt: Date.now(),
+    });
+    await this.audit.append({
+      actor: { system: true },
+      action: "owner_direct_auto_approved",
+      taskId: task.id,
+      details: { planHash: analysis.planHash },
+    });
+    this.track(this.executionService.executeTask(task, analysis.planHash)).catch((error) => {
+      this.logger.error("owner direct execution failed", {
+        taskId: task.id,
+        error: toErrorMessage(error),
+      });
+    });
   }
 
   private async sendApproval(

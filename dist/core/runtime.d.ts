@@ -184,12 +184,14 @@ export declare class ProxyRuntime {
     private handleBotMention;
     private restoreTombstone;
     private resolveTaskFromMessage;
+    private isOwnerWorkRequest;
     private handleGroupTaskIntent;
     private handleMeMention;
     private handlePolledBatch;
     private isFileRelevant;
     private handleGroupScan;
     private analyzeTask;
+    private autoExecuteOwnerTask;
     private sendApproval;
     recoverOnStartup(): Promise<void>;
     private notifyMissingProject;

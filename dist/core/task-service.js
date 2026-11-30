@@ -227,8 +227,11 @@ export class TaskService {
         if (existingId) {
             const existing = await this.options.tasks.get(existingId);
             if (existing) {
-                if (!existing.messageIds.includes(message.messageId)) {
-                    existing.messageIds.push(message.messageId);
+                if (!existing.messageIds.includes(message.messageId) || options?.ownerDirect) {
+                    if (!existing.messageIds.includes(message.messageId))
+                        existing.messageIds.push(message.messageId);
+                    if (options?.ownerDirect)
+                        existing.ownerDirect = true;
                     existing.updatedAt = now;
                     await this.options.tasks.save(existing);
                 }
@@ -276,6 +279,7 @@ export class TaskService {
                 confidence: classification?.confidence ?? 1,
             },
             actionability: classification?.actionability ?? "task",
+            ...(options?.ownerDirect ? { ownerDirect: true } : {}),
             dedupKey,
             state: "analyzing",
             createdAt: now,

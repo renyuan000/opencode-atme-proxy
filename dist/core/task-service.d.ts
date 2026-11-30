@@ -71,6 +71,7 @@ export interface TaskServiceOptions {
     finishTaskRun?(runId: string, chatId: string, status: string): Promise<unknown>;
     touchTaskRun?(runId: string, chatId: string): Promise<unknown>;
     sendApproval(task: TaskRecord, analysis: TaskAnalysis): Promise<void>;
+    autoExecute?(task: TaskRecord, analysis: TaskAnalysis): Promise<void>;
 }
 export declare class TaskService {
     private readonly options;
@@ -79,6 +80,7 @@ export declare class TaskService {
     appendSupplement(task: TaskRecord, message: IncomingMessage): Promise<TaskRecord["state"]>;
     ensureTask(message: IncomingMessage, classification: Classification | undefined, source: TaskRecord["source"], options?: {
         autoAnalyze?: boolean;
+        ownerDirect?: boolean;
     }): Promise<TaskRecord | undefined>;
     private notifyLongAnalysis;
     private notifyTaskAction;

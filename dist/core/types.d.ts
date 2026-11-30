@@ -148,6 +148,7 @@ export interface TaskRecord {
     analysisStartedAt?: number;
     analysisPendingAt?: number;
     analysisRerunCount?: number;
+    ownerDirect?: boolean;
     createdAt: number;
     updatedAt: number;
 }
