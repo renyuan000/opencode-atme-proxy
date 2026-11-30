@@ -69,6 +69,7 @@ export interface PlatformAdapter {
   forwardMessage?(messageId: string, target: OutboundTarget): Promise<{ messageId: string }>;
   getBotName?(): string | undefined;
   send(target: OutboundTarget, message: OutboundMessage): Promise<{ messageId: string }>;
+  updateMessage?(messageId: string, message: OutboundMessage): Promise<void>;
   reply(
     target: { chatId: string; messageId: string },
     message: OutboundMessage,

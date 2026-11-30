@@ -61,6 +61,7 @@ export interface PlatformAdapter {
     send(target: OutboundTarget, message: OutboundMessage): Promise<{
         messageId: string;
     }>;
+    updateMessage?(messageId: string, message: OutboundMessage): Promise<void>;
     reply(target: {
         chatId: string;
         messageId: string;

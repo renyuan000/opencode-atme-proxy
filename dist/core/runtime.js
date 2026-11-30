@@ -390,7 +390,8 @@ export class ProxyRuntime {
             acknowledge: (message) => this.acknowledge(message),
             safeReply: (message, text) => this.safeReply(message, text),
             dispatch: (message, limited, wait) => this.dispatchGroupMessage(message, limited, wait),
-            supplement: (message) => this.handleTaskSupplement(message),
+            supplement: async (message) => (await this.handleTaskSupplement(message)) ||
+                (await this.handleReplyApprovalSupplement(message)),
         });
         const filterNeedsExternal = this.config.filter.mode === "external";
         this.filterEnabled =
@@ -2847,6 +2848,161 @@ export class ProxyRuntime {
                 await this.taskLinks.linkMessage(task.chatId, sent.messageId, task.id);
             }
         }
+        return true;
+    }
+    async handleReplyApprovalSupplement(message) {
+        if (message.chat.kind !== "group")
+            return false;
+        if (message.text.trim().startsWith("/"))
+            return false;
+        if (this.isMentionBot(message) || this.isMentionMe(message))
+            return false;
+        if (/(清理|归档|删除|标记完成|完事|已完成|任务完成)/.test(message.text))
+            return false;
+        const now = Date.now();
+        const keyPrefix = `${message.platform}:${message.chat.id}`;
+        const entry = this.pending
+            .snapshot()
+            .filter(([key, card]) => {
+            if (!key.endsWith(":reply") || card.mode !== "reply")
+                return false;
+            if (card.chatId !== message.chat.id || !card.messageId)
+                return false;
+            if (now - card.createdAt > 120_000)
+                return false;
+            const source = card.sourceMessageId
+                ? this.chatContext.find(keyPrefix, [card.sourceMessageId])[0]
+                : undefined;
+            return source?.senderId === message.sender.id;
+        })
+            .sort((a, b) => b[1].createdAt - a[1].createdAt)[0];
+        if (!entry)
+            return false;
+        const [pendingKey, pending] = entry;
+        const task = await this.tasks.get(pending.taskId);
+        if (!task || task.archivedAt || task.state !== "awaiting_approval")
+            return false;
+        const sourceEntry = pending.sourceMessageId
+            ? this.chatContext.find(keyPrefix, [pending.sourceMessageId])[0]
+            : undefined;
+        if (!sourceEntry)
+            return false;
+        const ownerId = this.ownerOpenId();
+        const botId = this.config.platforms.feishu.botOpenId;
+        const toMessage = (item) => ({
+            platform: message.platform,
+            messageId: item.messageId,
+            chat: message.chat,
+            sender: {
+                platform: message.platform,
+                id: item.senderId,
+                ...(item.senderName ? { displayName: item.senderName } : {}),
+            },
+            senderType: "user",
+            text: item.text,
+            mentions: [
+                ...(item.mentionMe && ownerId
+                    ? [{ platform: message.platform, id: ownerId }]
+                    : []),
+                ...(item.mentionBot && botId
+                    ? [{ platform: message.platform, id: botId }]
+                    : []),
+            ],
+            ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
+            ...(item.threadId ? { threadId: item.threadId } : {}),
+            ...(item.attachments ? { attachments: item.attachments } : {}),
+            createdAt: item.at,
+            rawType: "text",
+        });
+        const base = toMessage(sourceEntry);
+        const context = this.chatContext
+            .recent(keyPrefix, 30, message.messageId)
+            .map(toMessage);
+        const decision = await selectLateFollowups(this.llm, base, [message], context, {
+            ...(ownerId ? { ownerOpenId: ownerId } : {}),
+            ...(botId ? { botOpenId: botId } : {}),
+        });
+        if (decision.selected.length === 0) {
+            this.logger.info("reply approval supplement rejected", {
+                taskId: task.id,
+                messageId: message.messageId,
+                reason: decision.reason,
+            });
+            return false;
+        }
+        await this.taskService.appendSupplement(task, message);
+        const style = pending.style ?? detectReplyStyle(base, this.replyOptions);
+        let draft = pending.draft ?? "";
+        try {
+            draft = await this.replyService.draft({
+                ...base,
+                text: [base.text, message.text].filter(Boolean).join("\n"),
+                ...(base.attachments || message.attachments
+                    ? { attachments: [...(base.attachments ?? []), ...(message.attachments ?? [])] }
+                    : {}),
+            }, style, new AbortController().signal, "answer");
+        }
+        catch (error) {
+            this.logger.warn("reply approval supplement draft failed; keeping old draft", {
+                taskId: task.id,
+                error: toErrorMessage(error),
+            });
+        }
+        const planHash = createHash("sha256")
+            .update(`${task.id}:${pending.planHash}:${message.messageId}:${draft}`)
+            .digest("hex")
+            .slice(0, 16);
+        if (!pending.view)
+            return false;
+        const view = {
+            ...pending.view,
+            planHash,
+            ...(draft ? { draft } : {}),
+            summary: `${pending.view.summary}｜补充：${truncate(message.text.replace(/\s+/g, " "), 120)}`,
+        };
+        pending.planHash = planHash;
+        pending.draft = draft;
+        pending.view = view;
+        this.pending.set(pendingKey, pending);
+        await this.pending.flush();
+        let updated = false;
+        if (this.options.platform.updateMessage && pending.messageId) {
+            try {
+                await this.options.platform.updateMessage(pending.messageId, this.options.platform.renderApproval(view));
+                updated = true;
+            }
+            catch (error) {
+                this.logger.warn("reply approval card update failed; sending a new card", {
+                    taskId: task.id,
+                    error: toErrorMessage(error),
+                });
+            }
+        }
+        if (!updated && ownerId) {
+            try {
+                const result = await this.options.platform.send({ kind: "user", userId: ownerId }, this.options.platform.renderApproval(view));
+                pending.messageId = result.messageId;
+                task.approvalMessageId = result.messageId;
+                task.updatedAt = Date.now();
+                await this.tasks.save(task);
+                this.pending.set(pendingKey, pending);
+                await this.pending.flush();
+                updated = true;
+            }
+            catch (error) {
+                this.logger.warn("reply approval replacement card send failed", {
+                    taskId: task.id,
+                    error: toErrorMessage(error),
+                });
+            }
+        }
+        await this.audit.append({
+            actor: { system: true },
+            action: "reply_approval_supplemented",
+            taskId: task.id,
+            details: { messageId: message.messageId, updated },
+        });
+        await this.markProcessed(message);
         return true;
     }
     async withPermissionGuidance(message, reply) {

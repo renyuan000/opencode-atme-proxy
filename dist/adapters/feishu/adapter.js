@@ -418,6 +418,19 @@ export class FeishuAdapter {
         });
         return this.requireMessageId(response, "send");
     }
+    async updateMessage(messageId, message) {
+        if (message.kind !== "card") {
+            throw new Error("only card messages can be updated");
+        }
+        const response = await this.client.request({
+            method: "PATCH",
+            url: `/open-apis/im/v1/messages/${encodeURIComponent(messageId)}`,
+            data: { content: JSON.stringify(message.card) },
+        });
+        if (response?.code !== 0) {
+            throw new Error(`Feishu card update failed: ${response?.msg ?? "unknown"}`);
+        }
+    }
     async reply(target, message) {
         const response = await this.client.request({
             method: "POST",
@@ -842,7 +855,7 @@ export function renderApprovalCard(view) {
         return {
             kind: "card",
             card: {
-                config: { wide_screen_mode: true },
+                config: { wide_screen_mode: true, update_multi: true },
                 header: {
                     template: "blue",
                     title: {
@@ -920,7 +933,7 @@ export function renderApprovalCard(view) {
     return {
         kind: "card",
         card: {
-            config: { wide_screen_mode: true },
+            config: { wide_screen_mode: true, update_multi: true },
             header: {
                 template: "blue",
                 title: {

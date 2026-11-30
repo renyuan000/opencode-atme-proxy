@@ -471,6 +471,20 @@ export class FeishuAdapter implements PlatformAdapter {
     return this.requireMessageId(response, "send");
   }
 
+  async updateMessage(messageId: string, message: OutboundMessage): Promise<void> {
+    if (message.kind !== "card") {
+      throw new Error("only card messages can be updated");
+    }
+    const response = await this.client.request({
+      method: "PATCH",
+      url: `/open-apis/im/v1/messages/${encodeURIComponent(messageId)}`,
+      data: { content: JSON.stringify(message.card) },
+    });
+    if (response?.code !== 0) {
+      throw new Error(`Feishu card update failed: ${response?.msg ?? "unknown"}`);
+    }
+  }
+
   async reply(
     target: { chatId: string; messageId: string },
     message: OutboundMessage,
@@ -919,7 +933,7 @@ export function renderApprovalCard(view: Parameters<PlatformAdapter["renderAppro
     return {
       kind: "card",
       card: {
-        config: { wide_screen_mode: true },
+        config: { wide_screen_mode: true, update_multi: true },
         header: {
           template: "blue",
           title: {
@@ -997,7 +1011,7 @@ export function renderApprovalCard(view: Parameters<PlatformAdapter["renderAppro
   return {
     kind: "card",
     card: {
-      config: { wide_screen_mode: true },
+      config: { wide_screen_mode: true, update_multi: true },
       header: {
         template: "blue",
         title: {

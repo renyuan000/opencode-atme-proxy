@@ -30,6 +30,7 @@ function buttons(card: any): any[] {
 test("unresolved card has enabled buttons", () => {
   const out = renderApprovalCard(view());
   assert.equal(out.kind, "card");
+  assert.equal((out as { card: any }).card.config.update_multi, true);
   const actions = buttons((out as { card: unknown }).card);
   assert.equal(actions.length, 4);
   for (const button of actions) {
