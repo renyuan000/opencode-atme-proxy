@@ -529,6 +529,11 @@ export class ReplyService {
                     "owner 私聊可复用全局 skill/记忆；涉及远程主机时默认只读，不要修改、重启或读取凭据。",
                 ]
                 : []),
+            ...(message.chat.kind === "group"
+                ? [
+                    "群聊防复述：如果群里已经有人回答了原问题，不要代答，也不要把别人刚说的话改写成 owner 的回复；owner 没有新增信息或新决策时不要发群。",
+                ]
+                : []),
             "===== 可信系统上下文 =====",
             "你的角色：资深软件架构师与研发负责人，熟悉当前主项目。",
             ...(hydrate && memoryBlock ? [memoryBlock] : []),
