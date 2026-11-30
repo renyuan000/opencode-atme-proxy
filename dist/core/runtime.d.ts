@@ -83,6 +83,7 @@ export declare class ProxyRuntime {
     private readonly messageControllers;
     private readonly mentionDecisions;
     private readonly pendingDeleteViews;
+    private mentionDecisionsLoaded;
     private recoveryPromise?;
     private readonly missingProjectNotices;
     private readonly memory;
@@ -195,6 +196,8 @@ export declare class ProxyRuntime {
     private onReconnected;
     private sweepExpiredApprovals;
     private onAction;
+    private loadMentionDecisions;
+    private flushMentionDecisions;
     private sendMentionDecision;
     private onMentionDecisionAction;
     private onAttentionAction;
