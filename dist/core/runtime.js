@@ -3648,6 +3648,9 @@ export class ProxyRuntime {
             return { ok: true, ...(rendered?.kind === "card" ? { card: rendered.card } : { toast: result }) };
         }
         if (action.action === "task_archive") {
+            if (["analyzing", "executing", "verifying", "approved", "awaiting_merge"].includes(task.state)) {
+                return { ok: false, toast: "任务正在运行，请先取消任务再归档" };
+            }
             task.archivedAt = Date.now();
             task.archivedReason = "owner_reminder_archive";
             task.updatedAt = Date.now();
