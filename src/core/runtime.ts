@@ -3593,7 +3593,7 @@ export class ProxyRuntime {
   }
 
   private isFileDownloadRequest(text: string): boolean {
-    return /(下载|保存|放到|存到|拿到|找).{0,20}(文件|文档|附件)|(文件|文档|附件).{0,20}(下载|保存|放到|存到|拿到)|(群|文件|文档).{0,30}(下载|保存|放到|存到|拿到)/i.test(text);
+    return /(下载|保存|放到|存到|拿到)/i.test(text);
   }
 
   private async handleFileDownloadRequest(message: IncomingMessage): Promise<boolean> {
@@ -3930,11 +3930,20 @@ export class ProxyRuntime {
       taskId: task.id,
       details: { planHash: analysis.planHash },
     });
-    this.track(this.executionService.executeTask(task, analysis.planHash)).catch((error) => {
+    this.track(this.executionService.executeTask(task, analysis.planHash)).catch(async (error) => {
       this.logger.error("owner direct execution failed", {
         taskId: task.id,
         error: toErrorMessage(error),
       });
+      const latest = await this.tasks.get(task.id);
+      if (latest) {
+        latest.state = "failed";
+        latest.updatedAt = Date.now();
+        await this.tasks.save(latest);
+      }
+      await this.sendToApprover(
+        `owner 直接执行失败：${task.title}\n任务ID：${task.id}\n原因：${toErrorMessage(error)}`,
+      );
     });
   }
 
