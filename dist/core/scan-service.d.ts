@@ -40,8 +40,11 @@ export declare class ScanService {
     private readonly failedFilterBatches;
     private readonly attentionBatches;
     private failedBatchesLoaded;
+    private attentionBatchesLoaded;
     constructor(options: ScanServiceOptions);
     private groupLabel;
+    private loadAttentionBatches;
+    private flushAttentionBatches;
     private loadFailedBatches;
     private flushFailedBatches;
     private rememberFailedBatch;

@@ -222,6 +222,7 @@ export class ProxyRuntime {
     messageControllers = new Map();
     mentionDecisions = new Map();
     pendingDeleteViews = new Map();
+    mentionDecisionsLoaded = false;
     recoveryPromise;
     missingProjectNotices = new Map();
     memory;
@@ -3424,7 +3425,38 @@ export class ProxyRuntime {
         }
         return this.approvalService.onAction(action);
     }
+    async loadMentionDecisions() {
+        if (this.mentionDecisionsLoaded)
+            return;
+        this.mentionDecisionsLoaded = true;
+        try {
+            const data = await readJsonFile(join(this.stateDir, "mention-decisions.json"), { version: 1, decisions: [] });
+            const now = Date.now();
+            for (const decision of data.decisions ?? []) {
+                if (!decision?.id || !decision.message || !decision.intent)
+                    continue;
+                if (now - Number(decision.createdAt ?? 0) > 24 * 3600_000)
+                    continue;
+                this.mentionDecisions.set(decision.id, decision);
+            }
+        }
+        catch (error) {
+            this.logger.warn("failed to load mention decisions", { error: toErrorMessage(error) });
+        }
+    }
+    async flushMentionDecisions() {
+        try {
+            await writeJsonAtomic(join(this.stateDir, "mention-decisions.json"), {
+                version: 1,
+                decisions: [...this.mentionDecisions.values()],
+            });
+        }
+        catch (error) {
+            this.logger.warn("failed to persist mention decisions", { error: toErrorMessage(error) });
+        }
+    }
     async sendMentionDecision(message, intent, mode, analysis) {
+        await this.loadMentionDecisions();
         const now = Date.now();
         for (const [key, value] of this.mentionDecisions) {
             if (now - value.createdAt > 24 * 3600_000)
@@ -3432,6 +3464,13 @@ export class ProxyRuntime {
         }
         const id = `mention_${now}_${Math.random().toString(36).slice(2, 8)}`;
         this.mentionDecisions.set(id, { id, createdAt: now, message, intent, mode });
+        while (this.mentionDecisions.size > 50) {
+            const oldest = [...this.mentionDecisions.values()].sort((a, b) => a.createdAt - b.createdAt)[0];
+            if (!oldest)
+                break;
+            this.mentionDecisions.delete(oldest.id);
+        }
+        await this.flushMentionDecisions();
         const group = await this.chatLabel(message).catch(() => message.chat.name ?? message.chat.id);
         const text = [
             mode === "decision" ? "群里有人 @机器人，需要你判断是否要做" : "群里有人 @机器人，仅需你知会",
@@ -3482,10 +3521,12 @@ export class ProxyRuntime {
         if (!(await this.approvalService.isAuthorizedActor(action.actor))) {
             return { ok: false, toast: "无权操作" };
         }
+        await this.loadMentionDecisions();
         const batch = this.mentionDecisions.get(action.taskId);
         if (!batch)
             return { ok: false, toast: "判断项已过期或已处理" };
         this.mentionDecisions.delete(action.taskId);
+        await this.flushMentionDecisions();
         if (action.action === "mention_ack")
             return { ok: true, toast: "已仅知会，未建任务" };
         if (action.action === "mention_ignore")

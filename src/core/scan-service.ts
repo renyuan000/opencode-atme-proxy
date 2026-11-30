@@ -57,6 +57,7 @@ export class ScanService {
   private readonly failedFilterBatches = new Map<string, FailedFilterBatch>();
   private readonly attentionBatches = new Map<string, AttentionBatch>();
   private failedBatchesLoaded = false;
+  private attentionBatchesLoaded = false;
 
   constructor(private readonly options: ScanServiceOptions) {}
 
@@ -73,6 +74,42 @@ export class ScanService {
       // keep fallback
     }
     return cached ?? chatId;
+  }
+
+  private async loadAttentionBatches(): Promise<void> {
+    if (this.attentionBatchesLoaded) return;
+    this.attentionBatchesLoaded = true;
+    if (!this.options.stateDir) return;
+    try {
+      const data = await readJsonFile<{ version: 1; batches: AttentionBatch[] }>(
+        `${this.options.stateDir}/attention-batches.json`,
+        { version: 1, batches: [] },
+      );
+      const now = Date.now();
+      for (const batch of data.batches ?? []) {
+        if (!batch?.id || !batch.message || !batch.classification) continue;
+        if (now - Number(batch.createdAt ?? 0) > 24 * 3600_000) continue;
+        this.attentionBatches.set(batch.id, batch);
+      }
+    } catch (error) {
+      this.options.logger.warn("failed to load attention batches", {
+        error: toErrorMessage(error),
+      });
+    }
+  }
+
+  private async flushAttentionBatches(): Promise<void> {
+    if (!this.options.stateDir) return;
+    try {
+      await writeJsonAtomic(`${this.options.stateDir}/attention-batches.json`, {
+        version: 1,
+        batches: [...this.attentionBatches.values()],
+      });
+    } catch (error) {
+      this.options.logger.warn("failed to persist attention batches", {
+        error: toErrorMessage(error),
+      });
+    }
   }
 
   private async loadFailedBatches(): Promise<void> {
@@ -333,7 +370,8 @@ export class ScanService {
     return Promise.all(messages.map((message) => this.enrichFile(message, allowNearDuplicate)));
   }
 
-  private rememberAttention(message: IncomingMessage, classification: Classification): string {
+  private async rememberAttention(message: IncomingMessage, classification: Classification): Promise<string> {
+    await this.loadAttentionBatches();
     const now = Date.now();
     for (const [key, value] of this.attentionBatches) {
       if (now - value.createdAt > 24 * 3600_000) this.attentionBatches.delete(key);
@@ -345,11 +383,12 @@ export class ScanService {
       if (!oldest) break;
       this.attentionBatches.delete(oldest.id);
     }
+    await this.flushAttentionBatches();
     return id;
   }
 
   async sendAttentionNotice(message: IncomingMessage, classification: Classification): Promise<boolean> {
-    const id = this.rememberAttention(message, classification);
+    const id = await this.rememberAttention(message, classification);
     const group = await this.groupLabel(message.chat.id, message.chat.name);
     const text = [
       "群消息需要你关注",
@@ -388,9 +427,11 @@ export class ScanService {
   }
 
   async actOnAttention(id: string, action: string): Promise<string> {
+    await this.loadAttentionBatches();
     const batch = this.attentionBatches.get(id);
     if (!batch) return "关注项已过期或已处理";
     this.attentionBatches.delete(id);
+    await this.flushAttentionBatches();
     if (action === "attention_ack") return "已仅知会，未建任务";
     if (action === "attention_ignore") return "已忽略，未建任务";
     if (action === "attention_task") {
@@ -673,15 +714,19 @@ export class ScanService {
     const firstLink =
       messageLinks.find((link): link is string => Boolean(link)) ??
       (first ? await this.resolveMessageLink(first) : undefined);
+    const attentionIds = await Promise.all(
+      highlightedMessages.map(async (message) => {
+        const item = byId.get(message.messageId);
+        return item?.ownerAttention ? await this.rememberAttention(message, item) : undefined;
+      }),
+    );
     const view: NotificationView = {
       title: `群消息分析 · ${group}`,
       subtitle: summary,
       sections: highlightedMessages.map((message, index) => {
         const item = byId.get(message.messageId);
         const link = messageLinks[index];
-        const attentionId = item?.ownerAttention
-          ? this.rememberAttention(message, item)
-          : undefined;
+        const attentionId = attentionIds[index];
         return {
           title: `${formatLocalTime(message.createdAt)} ${senderNames.get(message.messageId) ?? message.sender.id}`,
           ...(item?.actionability ? { meta: item.actionability } : {}),
