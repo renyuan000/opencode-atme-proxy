@@ -3540,7 +3540,7 @@ export class ProxyRuntime {
                 ],
             };
             const rendered = this.options.platform.renderNotification?.(view);
-            return { ok: true, toast: "已取消删除", ...(rendered?.kind === "card" ? { card: rendered.card } : {}) };
+            return { ok: true, ...(rendered?.kind === "card" ? { card: rendered.card } : { toast: "已取消删除" }) };
         }
         if (action.action === "task_delete_request") {
             const group = task.chatName?.trim() || "群";
@@ -3565,7 +3565,7 @@ export class ProxyRuntime {
             };
             const rendered = this.options.platform.renderNotification?.(view);
             if (rendered?.kind === "card") {
-                return { ok: true, toast: "请确认删除", card: rendered.card };
+                return { ok: true, card: rendered.card };
             }
             return { ok: true, toast: `请回复 /任务清理 ${task.id} 确认` };
         }
@@ -3589,7 +3589,7 @@ export class ProxyRuntime {
                 actions: [],
             };
             const rendered = this.options.platform.renderNotification?.(view);
-            return { ok: true, toast: result, ...(rendered?.kind === "card" ? { card: rendered.card } : {}) };
+            return { ok: true, ...(rendered?.kind === "card" ? { card: rendered.card } : { toast: result }) };
         }
         if (action.action === "task_archive") {
             task.archivedAt = Date.now();
