@@ -175,6 +175,7 @@ export declare class ProxyRuntime {
     private findActiveDmTask;
     private asksForAnalysis;
     private handleTaskSupplement;
+    private handleReplyApprovalSupplement;
     private withPermissionGuidance;
     private handleDirectMessage;
     private recentKey;
