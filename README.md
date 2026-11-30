@@ -8,6 +8,12 @@
 
 > 如果这个项目对你有帮助，可以 [赞助](docs/SPONSOR.md)。
 
+<p align="center">
+  <a href="docs/SPONSOR.md">
+    <img src="assets/alipay.png" alt="支付宝赞助二维码" width="180">
+  </a>
+</p>
+
 ## 先看这里
 
 **适合你，如果你：**

@@ -6,6 +6,12 @@
 
 > If this project helps you, you can [sponsor it](docs/SPONSOR.md).
 
+<p align="center">
+  <a href="docs/SPONSOR.md">
+    <img src="assets/alipay.png" alt="支付宝赞助二维码" width="180">
+  </a>
+</p>
+
 **One line: turn Feishu/Lark group requests into approved development tasks executed by OpenCode.**
 
 ## Who it is for
