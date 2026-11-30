@@ -186,6 +186,7 @@ export declare class ProxyRuntime {
     private resolveTaskFromMessage;
     private isFileDownloadRequest;
     private handleFileDownloadRequest;
+    private pickFileCandidate;
     private isOwnerWorkRequest;
     private handleGroupTaskIntent;
     private handleMeMention;

@@ -3223,11 +3223,21 @@ export class ProxyRuntime {
             .flatMap((item) => (item.attachments ?? []).filter((attachment) => attachment.kind === "file" && attachment.key).map((attachment) => ({ messageId: item.messageId, attachment, at: item.at })))
             .filter((item) => !wantedName || (item.attachment.name ?? "").includes(wantedName))
             .sort((a, b) => b.at - a.at);
-        const selected = files[0];
-        if (!selected) {
+        if (files.length === 0) {
             await this.safeReply(message, `没有在「${group.name ?? group.chatId}」最近上下文中找到文件`);
             await this.markProcessed(message);
             return true;
+        }
+        let selected = files[0];
+        if (files.length > 1 || !wantedName) {
+            const picked = await this.pickFileCandidate(message.text, files, group);
+            if (picked === null) {
+                await this.safeReply(message, `找到多个文件，请明确是哪个：\n${files.slice(0, 5).map((item, index) => `${index + 1}. ${item.attachment.name ?? item.messageId}`).join("\n")}`);
+                await this.markProcessed(message);
+                return true;
+            }
+            if (picked !== undefined)
+                selected = files[picked];
         }
         const rawTarget = message.text.match(/(?:下载到|保存到|放到|存到|拿到)\s*([^\s，。；;]+)/)?.[1]
             ?.replace(/[下目录]+$/, "")
@@ -3257,7 +3267,24 @@ export class ProxyRuntime {
             }
         }
         else {
-            targetPath = join(workspace, "docs", fileName);
+            const project = await this.resolveProject(group.chatId);
+            const projects = project.workspaceProjects ?? [];
+            if (projects.length > 1) {
+                await this.safeReply(message, `要放到哪个项目的文档目录？\n${projects.map((item, index) => `${index + 1}. ${item.name}：${item.path}/docs`).join("\n")}`);
+                await this.markProcessed(message);
+                return true;
+            }
+            targetPath = projects[0]
+                ? join(workspace, projects[0].path, "docs", fileName)
+                : join(workspace, "docs", fileName);
+        }
+        const targetDir = dirname(targetPath);
+        let createdDir = false;
+        try {
+            await stat(targetDir);
+        }
+        catch {
+            createdDir = true;
         }
         const workspaceRoot = resolve(workspace);
         if (!resolve(targetPath).startsWith(`${workspaceRoot}${sep}`)) {
@@ -3267,9 +3294,9 @@ export class ProxyRuntime {
         }
         try {
             const resource = await this.options.platform.fetchResource(selected.messageId, selected.attachment.key, "file");
-            await mkdir(dirname(targetPath), { recursive: true });
+            await mkdir(targetDir, { recursive: true });
             await writeFile(targetPath, resource.data);
-            await this.safeReply(message, `文件已下载\n${targetPath}\n大小：${resource.data.length} 字节`);
+            await this.safeReply(message, `${createdDir ? `已创建目录：${targetDir}\n` : ""}文件已下载\n${targetPath}\n大小：${resource.data.length} 字节`);
             await this.audit.append({
                 actor: { system: true },
                 action: "file_downloaded",
@@ -3281,6 +3308,56 @@ export class ProxyRuntime {
         }
         await this.markProcessed(message);
         return true;
+    }
+    async pickFileCandidate(request, files, group) {
+        if (files.length === 1)
+            return 0;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(new Error("file choice timed out")), 20_000);
+        try {
+            const completion = await this.llm.complete([
+                {
+                    role: "system",
+                    content: [
+                        "你是文件选择器。根据 owner 的请求，从群聊最近文件中选择最可能的一个。",
+                        "只输出严格 JSON：{\'index\': 0-based index 或 null, \'confidence\': 0-1, \'need_clarification\': boolean, \'reason\': \'...\'}。",
+                        "如果请求没有明确指向、候选接近、或 confidence < 0.7，index=null，need_clarification=true。",
+                        "不要编造文件；只能在 candidates 中选择。",
+                    ].join("\n"),
+                },
+                {
+                    role: "user",
+                    content: JSON.stringify({
+                        request,
+                        group: group.name ?? group.chatId,
+                        candidates: files.slice(0, 10).map((item, index) => ({
+                            index,
+                            name: item.attachment.name ?? "",
+                            at: new Date(item.at).toISOString(),
+                            ageMinutes: Math.round((Date.now() - item.at) / 60_000),
+                        })),
+                    }),
+                },
+            ], controller.signal);
+            const parsed = parseJsonLoose(completion.text);
+            if (parsed?.need_clarification === true)
+                return null;
+            const index = Number(parsed?.index);
+            const confidence = Number(parsed?.confidence ?? 0);
+            if (!Number.isInteger(index) || index < 0 || index >= files.length || confidence < 0.7)
+                return null;
+            return index;
+        }
+        catch (error) {
+            this.logger.warn("file candidate choice failed", {
+                group: group.chatId,
+                error: toErrorMessage(error),
+            });
+            return null;
+        }
+        finally {
+            clearTimeout(timer);
+        }
     }
     isOwnerWorkRequest(text) {
         return /(帮我|请你|麻烦|下载|保存|放到|拿到|检查|修复|改一下|修改|执行|部署|运行|分析|看一下)/.test(text);
