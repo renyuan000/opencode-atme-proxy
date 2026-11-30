@@ -1,0 +1,209 @@
+# 架构与会话
+
+项目定位、会话模型、上下文/记忆、重启恢复、目录结构、安全边界和当前开发状态。
+
+### 项目定位与上下文
+
+机器人在飞书里是“机器人助手”，在 OpenCode 里是“架构师 + 研发负责人”：
+
+- 它需要知道当前工作空间/代码目录，而不是在 `/mnt/c/Users/...` 里凭空回答。
+- 优先级：群 `workspace` → 群 `project.primary/core` → `project.worktree`（显式）→ `project.id` → 最近有会话的 git 项目 → 最近更新的 git 项目 → `repos[0].path` → `fallbackWorktree`。
+- `workspace` 模式下，OpenCode 主目录是群工作空间；`worktrees/` 下代码项目平级，没有 primary/core 主次。
+- 默认会忽略 `global` 项目（worktree 为 `/` 或 home 目录），避免在用户目录下开发。
+- 群 `workspace` 模式下，后续同一群的对话、分析、执行都使用该工作空间；旧模式才会把群绑定到单个项目（`projects.json`）。
+- 可用 `project.allowlist` 限制只能在哪些仓库下工作，防止越界。
+- 解析结果写入日志：`projectId / worktree / reason / score`，便于排查“为什么选了这个项目”。
+- 群聊上下文默认保留最近 50 条逻辑消息、7 天，用于回答、任务分析与历史关联，不写进群；可在 `context` 中关闭。
+
+### 会话架构（当前实现 v0.2）
+
+> 会话模型：一个 conversation 一个锚点；群和私聊都是独立 conversation。详见 `docs/MEMORY-DESIGN.md` 与 `docs/SESSION-ARCHITECTURE-REVIEW.md` 第 12 节。
+
+- 每个群一个 coordinator session，只作锚点，不跑 prompt，避免 `SessionBusyError`。
+- 每个私聊 conversation 一个 coordinator session；单 owner、单机器人时通常就是一个 owner DM。
+- 每个 conversation 一个持久摘要/上下文会话，维护长期摘要与决策。
+- `reply`、`analysis`、`review` 复用每个 conversation 的持久 worker，同一 worker 串行执行 job。
+- `execution` 仍是每任务临时 child，在独立 worktree 中执行。
+- 不存在“所有群共用一个全局 LLM session”的设计。
+- worker 与群摘要会话不参与 7/30 清理；execution child 完成 7 天归档、30 天删除。
+- 关闭 `subagents.enabled` 可退回“每条消息独立 session”的旧行为。
+- 内置三个 agent 定义：`.opencode/agents/atme-analyst.md`、`atme-executor.md`、`atme-reviewer.md`。
+
+### 架构评审：会话与并发
+
+详细评审见 `docs/SESSION-ARCHITECTURE-REVIEW.md`。结论：
+
+- **采纳**：每个 conversation 一个 coordinator 锚点 + 持久摘要/上下文会话；reply/analysis/review 每 conversation 持久 worker，execution 每任务临时 child。
+- **不采纳**：全局 LLM 主 session、按人拆 subagent、用 subagent 做轮询、主 session 存聊天历史、每条消息建 root session。
+- **快慢路径分离**：分类/必要性/通知走快路径（秒级）；分析/执行/评审走 child（分钟级，不阻塞）。
+- **生命周期**：root 长期保留；child 完成 7 天归档、30 天删除；每任务最多 3 个 child，全局 8，depth=1。
+
+### 上下文与关键信息记忆
+
+分三层，避免把没用的聊天都存下来：
+
+| 层           | 文件                | 存什么                                                                   | 默认              |
+|--------------|---------------------|--------------------------------------------------------------------------|-------------------|
+| 聊天上下文   | `groups/<群名__短ID>/chat-context.json` | 群内文本消息（纯表情/回执除外）、@消息、媒体占位符                           | 每群 50 条 / 7 天 |
+| 关键信息记忆 | `groups/<群名__短ID>/memory/` | 任务、决策、事实、偏好、截止时间、结论；主动 upsert、可 pin、可 TTL              | 2000 条 / 90 天   |
+| 运行日志     | stderr / `logFile`  | `messageId/chatId/类型/结果` 等元数据，**最多 80 字预览（明显凭据已掩码）** | 关                |
+
+- 普通群消息：除了纯表情/回执，全部进 `chat-context.json` 和 `groups/<群名__短ID>/replies/<YYYY-MM>.jsonl`；AI 需要时回查最近 7 天原文。
+- 关键信息在 @ 消息处理、任务分析后主动提取；回答和任务分析会注入相关记忆。
+- 热上下文只保留最近 50 条/7 天；历史证据按月 JSONL 保存并维护 active pointer，日志只记最多 80 字脱敏预览，不写全文。
+
+### 重启恢复与不重复
+
+WSL2 可能随时重启，插件启动时会做四件事：
+
+1. **同步机器人所在群**：启动时调用飞书群列表，把新加入的群补进本次白名单（`autoSyncGroups` 默认 `true`）。
+2. **补拉最近的 @我 / @机器人 消息**：`recovery.lookbackSeconds` 默认 6 小时。
+3. **少量补拉非 @ 的群消息**：每个群最多 `maxPlainMessagesPerGroup` 条（默认 50），只做项目相关筛选，不刷屏。
+4. **续作未完成任务**：`analyzing` 重新分析；`candidate` 保留待 owner 按需整理，不自动分析；`awaiting_approval/needs_info` 到期提醒；`executing/verifying` 若超过 `staleRunningMinutes` 则标记中断并等你重新批准，**不会自动重放代码修改**。
+
+去重记录的是什么：
+
+- `dedup.json`：`platform:message_id -> 成功处理时间`，只记消息级，不存正文。
+- `cursors.json`：每个群的 `lastEndTime`（上一轮成功窗口结束时间）+ 该窗口最后一条消息的 `lastMessageId / lastMessageTime`。
+- 拉取从 `游标 - overlap` 开始；整批消息（含 @消息）全部处理成功后才推进游标，失败则保持原位。
+- `outbound.json`：出站消息幂等键，防止重复发送。
+
+不重复的关键：
+
+- 只有成功回复/通知后才写入去重；发送失败下次会重试。
+- 出站消息带稳定 `uuid`，飞书侧幂等；本地 `outbound.json` 再兜底。
+- 已 `done/rejected/canceled` 的任务不会重跑。
+- `queued`、超时、失败的消息保持未处理，下次补拉会继续。
+
+配置项：
+
+```json
+{
+  "recovery": {
+    "enabled": true,
+    "onStartup": true,
+    "lookbackSeconds": 21600,
+    "maxMessages": 200,
+    "maxPlainMessagesPerGroup": 50,
+    "includeMentions": true,
+    "includeRelevantPlain": true,
+    "resumeTasks": true,
+    "resumeMaxAgeDays": 7,
+    "staleRunningMinutes": 30,
+    "nudgeHours": 24
+  }
+}
+```
+
+### 目录与上下文
+
+`stateDir` 默认 `~/.local/state/opencode-atme-proxy`。群数据按 `群名__短ID` 物理隔离：
+
+```text
+groups/<群名__短ID>/
+  group.json          群身份、项目、职责
+  group-knowledge.json  初始/持续演进的群画像
+  group-knowledge-history.jsonl 群画像变更历史
+  chat-context.json   本群最近上下文（默认 50 条 / 7 天）
+  group-context.json  本群摘要
+  memory.json         本群记忆兼容文件
+  document-cache.json 在线文档正文缓存（7 天）
+  document-refs.json  在线文档 URL/来源记录（90 天）
+  memory/             本群记忆分片 + history/
+  replies/            本群证据（YYYY-MM.jsonl + pointer.json + index.jsonl）
+  evidence/           本群历史聊天证据
+  tasks/              本群任务
+  jobs/               本群持久任务记录
+  analyses/           本群分析
+  approvals/          本群审批
+  executions/         本群执行
+  reviews/            本群评审
+  pending.json        本群待审批卡
+  sessions.json       本群 coordinator/group/worker/child 映射
+  sent-replies.json   本群已发送回复
+  cursors.json        本群游标
+  dedup.json          本群去重
+  outbound.json       本群发送幂等
+  history-mentions.json 本群历史 mention
+  audit.jsonl         本群审计
+```
+
+全局只保留 `owner.json`、`owner-target.json`、`groups/` 和运行锁/日志。群业务根目录在 `/mnt/d/Work/atme-groups/<群名__短ID>/`，包含 `session/`、`files/`、`docs/`、`worktrees/`、`analysis/`、`execution/`；群名变更只更新 `group.json` 和 `aliases/`，不改目录。
+
+### 架构
+
+```text
+src/
+  core/                 平台无关：并发、去重、游标、任务、审批、执行、审计
+  adapters/feishu/      飞书：事件、历史、发送/回复、卡片、映射
+  index.ts              OpenCode 插件入口
+  cli.ts                独立守护进程入口
+  src/scripts/probe-history.ts
+tests/                  并发、去重、筛选、状态机、配置、映射
+docs/REQUIREMENTS.md    需求文档 v0.2
+```
+
+### 安全
+
+- 配置 600；密钥优先环境变量。
+- 群消息视为不可信数据；分析/执行分离；执行 Agent 只拿到已批准计划。
+- 执行限定 worktree；禁 push/合并/force push/删除仓库（除非显式配置并二次审批）。
+- 审计记录追加写，任务不能篡改。
+
+### 已知限制
+
+- 当前只实现飞书适配器；其他平台通过 `PlatformAdapter` 扩展。
+- 个人微信无官方 Bot API，不做。
+- 飞书“群全量消息”依赖敏感权限，需 M0 实测确认。
+- 真实飞书/真实 OpenCode 的完整闭环仍需持续验证；大仓库分析仍可能超时。
+
+### 运行方式与目录
+
+- **独立守护进程（推荐）**：`npm start`，与 OpenCode 生命周期解耦。
+- **OpenCode 插件**：构建后把本仓库加入 `opencode.json` 的 `plugin`，插件随 `opencode serve` 启停。
+- 两者共用 `instance.lock`，同一时间只允许一个实例，避免重复回复。
+- 配置默认在 `~/.config/opencode-atme-proxy/config.json`；状态默认在 `~/.local/state/opencode-atme-proxy`。
+- 进程 cwd 不强制切换；但每个 OpenCode 会话都显式使用项目代码目录 `directory`，所以会话归属项目，不归属启动目录。
+- 会话默认保留（`opencode.keepSessions=true`），可在 OpenCode session 列表里看到；标题前缀 `atme:`。设为 `false` 才会用完即删。
+- 目录解析：群 `workspace` → 旧群 `project` → 显式 `project.worktree` → `project.id` → 最近有会话的 git 项目 → 最近更新项目 → `repos[0].path` → `fallbackWorktree`；不会用 home/cwd 代替项目。
+
+### 开发状态
+
+已完成：
+
+- 飞书适配器（WS 事件 + 历史消息 + 发送/回复 + 卡片）
+- 群工作空间、多项目分析、按项目 worktree 执行、项目级 test/lint
+- 并发 @ 调度（同群 4 并发、跨群并行、有界队列、超时/重试）
+- 群聊上下文记忆、项目解析与群绑定
+- 群工作空间、代码项目平级、workspace 私聊管理
+- 去重、游标、任务、分析、审批、执行、审计骨架
+- 简洁/详细回复策略、审批门禁、失败降级
+- 218 个单元/集成测试
+
+未完成 / 下一步：
+
+P0（必须先做）：
+
+- **最新代码完整 M0 + OpenCode E2E 回归**：历史 M0 已做过全量群消息、卡片回调、私聊发送、历史分页；最新代码仍需完整回归。
+- **真实 OpenCode 联调**：`opencode serve` + 实际仓库的审批 → 执行 → 测试 → diff 全链路；超时和取消路径已有代码，仍需真实环境验证。
+- **push/PR/合并二次审批**：当前只保留配置，未实现；执行器不会 push。
+- **重启恢复**：待审批卡片可恢复；正在执行的会话不会自动续跑。
+
+P1：
+
+- 飞书 429 退避与重试抖动；发送限流已做，接收侧退避未做。
+- 预算硬停：token 预算目前是事后告警，未在批次中间硬停；每日执行次数未强制。
+- 附件/图片/文件解析：OCR、文本提取和任务间引用已接入；视觉深度解析、超大文件 map-reduce 仍按需。
+- 群内结果回写（默认关闭，未实现）。
+- 执行器 worktree 清理策略未接入定时任务。
+- 多审批人、审批超时重新发起 UI。
+- 插件模式在真实 OpenCode 中的加载验证。
+- 集成测试（Mock 飞书服务）与 CI。
+- systemd/pm2 部署单元、日志轮转。
+
+P2：
+
+- 第二个平台适配器（Slack/Telegram/DingTalk/企微）。
+- 跨发送人/thread 语义合并、任务优先级；同发送人 late follow-up 已实现。
+- 跨群/长期知识提炼；群摘要已经存在。
+- Web 审批降级（无卡片平台）。

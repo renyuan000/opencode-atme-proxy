@@ -1,0 +1,173 @@
+# 配置参考
+
+包含安装向导、飞书权限、模型配置、关键并发/回复配置。
+
+### 2. 配置（推荐用 setup）
+
+```bash
+atme-proxy setup
+```
+
+向导支持两种方式：
+
+1. **扫码自动创建机器人应用（推荐）**：调用飞书 `registerApp`，扫码后直接创建带机器人能力、权限、事件和卡片回调的应用，并返回 App ID / App Secret / 你的 open_id。
+2. **手动输入**：已有应用时使用。
+
+扫码会预填：
+
+- 机器人能力（`preset: false` 的最小机器人模板）
+- scopes：`im:message.group_at_msg:readonly`、`im:message.group_msg`、`im:message.p2p_msg:readonly`、`im:message:readonly`、`im:message:send_as_bot`、`im:chat:readonly`、`im:chat.members:bot_access`、`sheets:spreadsheet:readonly`、`docx:document:readonly`、`wiki:wiki:readonly`、`im:resource`、`contact:user.base:readonly`
+- 事件：`im.message.receive_v1`、`im.chat.member.bot.added_v1`、`im.chat.member.bot.deleted_v1`、`im.chat.updated_v1`
+- 回调：`card.action.trigger`
+
+仍需你在飞书确认/完成：**敏感权限 `im:message.group_msg` 需要管理员审批**；发布应用、把机器人拉进群。
+
+向导会写入：
+
+- `~/.config/opencode-atme-proxy/config.json`（600）
+- `~/.config/opencode-atme-proxy/.env`（600）
+
+非交互模式（适合脚本）：
+
+```bash
+export FEISHU_APP_ID=cli_xxx
+export FEISHU_APP_SECRET=xxx
+export ATME_ME_OPEN_ID=ou_xxx
+export ATME_APPROVER_OPEN_IDS=ou_xxx
+export ATME_FILTER_BASE_URL=https://your-endpoint/v1
+export ATME_FILTER_MODEL=your-low-cost-model
+export ATME_FILTER_API_KEY=xxx
+atme-proxy setup --yes
+```
+
+检查：
+
+```bash
+atme-proxy doctor
+```
+
+手动配置（不使用向导）：
+
+填写 `.env`（不要提交）：
+
+```text
+FEISHU_APP_ID=cli_xxx
+FEISHU_APP_SECRET=xxx
+ATME_ME_OPEN_ID=ou_xxx
+ATME_APPROVER_OPEN_IDS=ou_xxx
+ATME_FILTER_BASE_URL=https://your-openai-compatible-endpoint/v1
+ATME_FILTER_API_KEY=xxx
+ATME_FILTER_MODEL=your-low-cost-model
+ATME_OPENCODE_URL=http://127.0.0.1:19876
+```
+
+`config.json` 必填项：
+
+| 字段                                   | 说明                                     |
+|----------------------------------------|------------------------------------------|
+| `platforms.feishu.appId`               | 飞书 App ID（`cli_` 开头）                 |
+| `platforms.feishu.me.openId`           | 我的 open_id（`ou_` 开头）                 |
+| `platforms.feishu.approvers[0].openId` | 审批人 open_id，通常是我                  |
+| `platforms.feishu.groups[].chatId`     | 群 chat_id（`oc_` 开头），可多个            |
+| `filter.baseUrl/model`                 | OpenAI 兼容的低成本模型                  |
+| `filter.timeoutMs`                     | 筛选模型超时，默认 60000ms               |
+| `opencode.filterModel`                 | 筛选专用模型；不配则复用已有 OpenCode session 的模型 |
+| `opencode.baseUrl`                     | `http://127.0.0.1:19876`                 |
+| `groups[].workspace`                   | 群工作空间：root/projects/docs；优先于 project |
+| `project.worktree`                     | 旧模式主项目代码目录；不填则自动解析      |
+| `repos[]`                              | 旧模式开发执行仓库白名单、测试/lint 命令  |
+| `context.storeMediaPlaceholders`       | 非 @ 的图片/文件等也存占位符，默认 true   |
+| `evidence.retentionDays`               | 群证据保留天数，默认 720                  |
+| `groupSession.summaryEveryMessages`    | 每 N 条消息更新群摘要，默认 8             |
+| `context.storeAllGroupMessages`        | 普通群文本也存上下文与证据，默认 true     |
+
+**owner（“我”）怎么确定**
+
+机器人绝不会猜“谁是我”，也不会因为有人在群里说“我是”就相信。三种方式，优先级从高到低：
+
+1. **预配置**：`platforms.feishu.me.openId` 或 `approvers[0].openId`。
+2. **私聊一次性绑定码**：配置 `ATME_CLAIM_CODE`（或 `bootstrap.claimCode`），在飞书私聊机器人发送该码。只能绑定一次；已有 owner 时不会被覆盖；错误尝试有频率限制。
+3. 未配置 owner 时启动直接失败，不会进入“谁都能冒充”的状态。
+
+绑定结果写入 `~/.local/state/opencode-atme-proxy/owner.json`，后续 @ 升级、审批私聊、代答推送都发给这个账号。
+
+飞书后台配置：
+
+1. 事件订阅选择「长连接」，添加 `im.message.receive_v1`、`card.action.trigger`。
+2. 权限：`im:message.group_at_msg:readonly`、`im:message.group_msg`（敏感，需管理员审批）、`im:message:send_as_bot`；可选 `im:message.p2p_msg:readonly`（仅私聊 claim 需要）、`contact:user.base:readonly`。
+3. 把机器人拉进目标群，然后运行 `atme-proxy chats --sync`，自动发现群 `chat_id` 和真实群名并写入配置。
+4. 重启后，日志里的 `chatName` 会显示真实群名（首次收到消息时按 `chat_id` 查询并缓存）。
+
+如果后台有 `im.chat.member.bot.added_v1` 事件，插件也会在加群时自动白名单并私聊通知；没有该事件不影响使用。
+4. 以上 scope 名称以飞书开放平台后台实际可选项为准；`im:message.group_msg` 需管理员审批。
+
+项目上下文：
+
+- 推荐用群 `workspace` 指定工作空间和代码项目；旧模式可显式配置 `project.worktree`。
+- 旧模式不配置时自动选择：最近有会话的 git 项目 → 最近更新项目 → `repos[0].path`；会忽略 `global`（`/` 或 home）。
+- 旧模式建议配置 `project.allowlist`，限制只能在指定仓库下工作；workspace 模式由项目列表限定。
+
+回复与并发：
+
+- `reply.defaultStyle=concise`，默认 ≤320 字；对方说「详细/展开/步骤/why/how」才展开。
+- `concurrency.mentionConcurrency=4`：同一群 @ 消息并发数。
+- `concurrency.scanConcurrency=1`：同群批量筛选串行，避免上下文串台。
+
+### 2.1 关于“配置 LLM”
+
+- **OpenCode 已配置的模型**用于：群回复、任务分析、开发执行、评审。这部分不用重复配置，只要 `opencode serve` 在跑。
+- **批量筛选**默认用 OpenCode 的主模型（`filter.mode="opencode"`），不需要额外配置 baseUrl/API Key。
+- 想省钱可改成独立低成本模型：`filter.mode="external"`，再配 `baseUrl/model/apiKey`。
+- 如果你想先用起来、不想单独配筛选模型：把 `filter.enabled` 设为 `false`，@ 消息仍会走 OpenCode 主模型，但周期筛选会关闭。
+- OpenCode 模式下筛选超时由 `filter.timeoutMs` 控制；超时会快速失败并保留消息待重试，不再等满整个扫描任务。
+- 你的 OpenCode 已配好，**不需要再配一遍模型**；`setup` 里的“低成本模型”是可选项。
+### 2.1.1 模型配置总览
+
+插件里显式配置模型的位置有四类：
+
+| 用途 | 配置 | 说明 |
+|------|------|------|
+| 筛选（OpenCode） | `opencode.filterModel` | 不配时复用最近直接 OpenCode session 的模型；再不行才用 OpenCode 默认模型 |
+| 筛选（独立网关） | `filter.model` + `filter.baseUrl` | `filter.mode=external` 时使用 |
+| 群回复/代答 | `opencode.replyModel` | reply worker 的模型；不配则用 OpenCode/agent 默认模型 |
+| 任务分析/核实 | `analysis.model` | analysis 与 analysis-check worker 的模型；不配则用 OpenCode/agent 默认模型 |
+
+执行/评审如果未显式配置模型，最终由 OpenCode 的 `executionAgent`/`reviewer` 或 OpenCode 默认模型决定。
+
+筛选失败告警会带上实际使用的 `provider/model`、失败原因和日志路径。
+
+### 关键配置
+
+```json
+{
+  "concurrency": {
+    "global": 8,
+    "mentionConcurrency": 4,
+    "scanConcurrency": 1,
+    "perChat": 1
+  },
+  "reply": {
+    "defaultStyle": "concise",
+    "maxChars": 320,
+    "detailMaxChars": 2000,
+    "ackDelayMs": 2000,
+    "ackReaction": "OK",
+    "fastReply": {
+      "enabled": false,
+      "maxChars": 160,
+      "minConfidence": 0.85
+    }
+  },
+  "policy": {
+    "autoReplyOnMention": false,
+    "requireMergeApproval": true
+  }
+}
+```
+
+- `concurrency.mentionConcurrency`：同一群内 @ 消息的并发数。
+- `botReply.perSenderPerMinute` / `perSenderConcurrent` / `cooldownSeconds`：单个同事的刷屏保护。
+- `concurrency.scanConcurrency`：同一群批量筛选的并发数，默认 1，避免重复上下文。
+- `reply.defaultStyle`：默认极简；检测到“详细”等触发词才展开。
+- `policy.autoReplyOnMention`：默认关闭，所有 @我 先请示。
+- `reply.fastReply`：可选的小问题快速回复阈值；默认关闭。只有非 task、短文本、高置信度且不含承诺/排期/上线/修改等承诺词时才直接回复，其余仍走审批。
