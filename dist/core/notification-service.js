@@ -1,8 +1,21 @@
 import { sha256, stableUuid, toErrorMessage } from "./util.js";
 export class NotificationService {
     options;
+    views = new Map();
     constructor(options) {
         this.options = options;
+    }
+    getNotificationView(messageId) {
+        return this.views.get(messageId);
+    }
+    setNotificationView(messageId, view) {
+        this.views.set(messageId, view);
+        while (this.views.size > 100) {
+            const oldest = this.views.keys().next().value;
+            if (!oldest)
+                break;
+            this.views.delete(oldest);
+        }
     }
     async sendToOwner(text, sourceMessageId) {
         const openId = this.options.ownerOpenId();
@@ -110,6 +123,8 @@ export class NotificationService {
         try {
             await this.options.sendLimiter.take();
             const result = await this.options.platform.send({ kind: "user", userId: openId }, { ...message, uuid: stableUuid("owner", openId, sha256(fallback).slice(0, 16)) });
+            if (result.messageId)
+                this.setNotificationView(result.messageId, view);
             return { ok: true, ...(result.messageId ? { messageId: result.messageId } : {}) };
         }
         catch (error) {

@@ -221,6 +221,7 @@ export class ProxyRuntime {
     blockedDirectAlerts = new Map();
     messageControllers = new Map();
     mentionDecisions = new Map();
+    pendingDeleteViews = new Map();
     recoveryPromise;
     missingProjectNotices = new Map();
     memory;
@@ -1045,9 +1046,11 @@ export class ProxyRuntime {
     }
     async describeTask(task) {
         const configured = this.config.platforms.feishu.groups.find((group) => group.chatId === task.chatId);
-        const chatLabel = task.chatName && task.chatName !== task.chatId
+        const chatLabel = task.chatName &&
+            task.chatName !== task.chatId &&
+            !["群", "未知群"].includes(task.chatName.trim())
             ? task.chatName
-            : configured?.name ?? (await this.notificationService.fetchChatName(task.chatId)) ?? "群";
+            : configured?.name ?? (await this.notificationService.fetchChatName(task.chatId)) ?? task.chatId;
         const senderLabel = task.requester.displayName?.trim() ||
             (await this.resolveSenderLabel(task.requester.id, task.messageIds[0])) ||
             "成员";
@@ -3519,8 +3522,21 @@ export class ProxyRuntime {
             const result = await this.cancelTasks(task.id);
             return { ok: true, toast: result };
         }
+        const cardView = action.messageId
+            ? this.notificationService.getNotificationView(action.messageId)
+            : undefined;
+        const pendingOriginal = action.messageId
+            ? this.pendingDeleteViews.get(action.messageId)
+            : undefined;
+        const findDeleteSection = (view) => view?.sections.findIndex((section) => section.actions?.some((item) => item.taskId === task.id && item.action === "task_delete_request")) ?? -1;
         if (action.action === "task_delete_cancel") {
-            const group = task.chatName?.trim() || "群";
+            const group = (await this.describeTask(task)).chatLabel;
+            if (pendingOriginal && action.messageId) {
+                this.pendingDeleteViews.delete(action.messageId);
+                this.notificationService.setNotificationView(action.messageId, pendingOriginal);
+                const rendered = this.options.platform.renderNotification?.(pendingOriginal);
+                return { ok: true, ...(rendered?.kind === "card" ? { card: rendered.card } : { toast: "已取消删除" }) };
+            }
             const view = {
                 title: `任务 · ${group}`,
                 headerMeta: { right: task.state },
@@ -3543,7 +3559,28 @@ export class ProxyRuntime {
             return { ok: true, ...(rendered?.kind === "card" ? { card: rendered.card } : { toast: "已取消删除" }) };
         }
         if (action.action === "task_delete_request") {
-            const group = task.chatName?.trim() || "群";
+            const group = (await this.describeTask(task)).chatLabel;
+            if (action.messageId && this.pendingDeleteViews.has(action.messageId)) {
+                return { ok: true, toast: "已有删除确认，请先确认或取消" };
+            }
+            const sectionIndex = findDeleteSection(cardView);
+            if (action.messageId && cardView && sectionIndex >= 0) {
+                this.pendingDeleteViews.set(action.messageId, cardView);
+                const sections = cardView.sections.map((section, index) => index === sectionIndex
+                    ? {
+                        ...section,
+                        detail: `${section.detail ? `${section.detail}\n` : ""}等待确认删除；删除后此处会标记为已删除。`,
+                        actions: [
+                            { label: "确认删除", action: "task_delete_confirm", taskId: task.id, type: "danger" },
+                            { label: "取消", action: "task_delete_cancel", taskId: task.id },
+                        ],
+                    }
+                    : section);
+                const view = { ...cardView, sections, actions: [] };
+                this.notificationService.setNotificationView(action.messageId, view);
+                const rendered = this.options.platform.renderNotification?.(view);
+                return { ok: true, ...(rendered?.kind === "card" ? { card: rendered.card } : { toast: "请确认删除" }) };
+            }
             const view = {
                 title: `确认删除任务 · ${group}`,
                 headerMeta: { right: task.state },
@@ -3564,24 +3601,43 @@ export class ProxyRuntime {
                 ],
             };
             const rendered = this.options.platform.renderNotification?.(view);
-            if (rendered?.kind === "card") {
+            if (rendered?.kind === "card")
                 return { ok: true, card: rendered.card };
-            }
             return { ok: true, toast: `请回复 /任务清理 ${task.id} 确认` };
         }
         if (action.action === "task_delete_confirm") {
+            const group = (await this.describeTask(task)).chatLabel;
             const result = await this.purgeTaskIds([task.id], "owner_card_delete", action.messageId ? [action.messageId] : []);
             const deleted = result.startsWith("已清理任务：") && !result.startsWith("已清理任务：0");
             if (!deleted)
                 return { ok: true, toast: result };
-            const group = task.chatName?.trim() || "群";
+            if (action.messageId)
+                this.pendingDeleteViews.delete(action.messageId);
+            const original = action.messageId ? cardView : undefined;
+            const sectionIndex = findDeleteSection(pendingOriginal ?? original);
+            const base = pendingOriginal ?? original;
+            if (action.messageId && base && sectionIndex >= 0) {
+                const sections = base.sections.map((section, index) => index === sectionIndex
+                    ? {
+                        ...section,
+                        title: `[已删除] ${section.title}`,
+                        meta: "已删除",
+                        detail: "已从任务列表移除；tombstone、源消息链接和审计仍保留。",
+                        actions: [],
+                    }
+                    : section);
+                const view = { ...base, sections, actions: [] };
+                this.notificationService.setNotificationView(action.messageId, view);
+                const rendered = this.options.platform.renderNotification?.(view);
+                return { ok: true, ...(rendered?.kind === "card" ? { card: rendered.card } : { toast: result }) };
+            }
             const view = {
                 title: `已删除任务 · ${group}`,
                 headerMeta: { right: "已删除" },
                 sections: [
                     {
-                        title: task.title,
-                        meta: "tombstone",
+                        title: `[已删除] ${task.title}`,
+                        meta: "已删除",
                         detail: "任务已从列表移除；tombstone、源消息链接和审计仍保留。回复此卡可恢复。",
                     },
                 ],

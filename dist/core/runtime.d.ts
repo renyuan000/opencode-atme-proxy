@@ -82,6 +82,7 @@ export declare class ProxyRuntime {
     private readonly blockedDirectAlerts;
     private readonly messageControllers;
     private readonly mentionDecisions;
+    private readonly pendingDeleteViews;
     private recoveryPromise?;
     private readonly missingProjectNotices;
     private readonly memory;

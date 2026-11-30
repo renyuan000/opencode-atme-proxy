@@ -23,7 +23,22 @@ export interface NotificationServiceOptions {
 }
 
 export class NotificationService {
+  private readonly views = new Map<string, NotificationView>();
+
   constructor(private readonly options: NotificationServiceOptions) {}
+
+  getNotificationView(messageId: string): NotificationView | undefined {
+    return this.views.get(messageId);
+  }
+
+  setNotificationView(messageId: string, view: NotificationView): void {
+    this.views.set(messageId, view);
+    while (this.views.size > 100) {
+      const oldest = this.views.keys().next().value as string | undefined;
+      if (!oldest) break;
+      this.views.delete(oldest);
+    }
+  }
 
   async sendToOwner(text: string, sourceMessageId?: string): Promise<boolean> {
     const openId = this.options.ownerOpenId();
@@ -147,6 +162,7 @@ export class NotificationService {
         { kind: "user", userId: openId },
         { ...message, uuid: stableUuid("owner", openId, sha256(fallback).slice(0, 16)) },
       );
+      if (result.messageId) this.setNotificationView(result.messageId, view);
       return { ok: true, ...(result.messageId ? { messageId: result.messageId } : {}) };
     } catch (error) {
       this.options.logger.warn("failed to send owner notification card", {
