@@ -258,6 +258,7 @@ interface FileDownloadRecord {
   path: string;
   downloadedAt: number;
   bytes: number;
+  sha256?: string;
 }
 
 export class ProxyRuntime {
@@ -3800,6 +3801,24 @@ export class ProxyRuntime {
     }
     try {
       const resource = await this.options.platform.fetchResource(selected.messageId, selected.attachment.key!, "file");
+      const digest = createHash("sha256").update(resource.data).digest("hex");
+      let duplicate: FileDownloadRecord | undefined;
+      for (const record of this.fileDownloads.values()) {
+        if (record.sha256 !== digest) continue;
+        if (this.localDay(record.downloadedAt) !== this.localDay()) continue;
+        if (await stat(record.path).then(() => true).catch(() => false)) {
+          duplicate = record;
+          break;
+        }
+      }
+      if (duplicate) {
+        await this.safeReply(
+          message,
+          `今天已经下载过相同文件，不重复下载\n${duplicate.path}`,
+        );
+        await this.markProcessed(message);
+        return true;
+      }
       await mkdir(targetDir, { recursive: true });
       await writeFile(targetPath, resource.data);
       this.fileDownloads.set(recordKey, {
@@ -3808,6 +3827,7 @@ export class ProxyRuntime {
         path: targetPath,
         downloadedAt: Date.now(),
         bytes: resource.data.length,
+        sha256: digest,
       });
       await this.flushFileDownloads();
       await this.safeReply(
@@ -3817,7 +3837,13 @@ export class ProxyRuntime {
       await this.audit.append({
         actor: { system: true },
         action: "file_downloaded",
-        details: { chatId: group.chatId, messageId: selected.messageId, targetPath, bytes: resource.data.length },
+        details: {
+          chatId: group.chatId,
+          messageId: selected.messageId,
+          targetPath,
+          bytes: resource.data.length,
+          sha256: digest,
+        },
       });
     } catch (error) {
       await this.safeReply(message, `下载失败：${toErrorMessage(error)}`);

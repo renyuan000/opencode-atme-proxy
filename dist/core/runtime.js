@@ -3419,6 +3419,23 @@ export class ProxyRuntime {
         }
         try {
             const resource = await this.options.platform.fetchResource(selected.messageId, selected.attachment.key, "file");
+            const digest = createHash("sha256").update(resource.data).digest("hex");
+            let duplicate;
+            for (const record of this.fileDownloads.values()) {
+                if (record.sha256 !== digest)
+                    continue;
+                if (this.localDay(record.downloadedAt) !== this.localDay())
+                    continue;
+                if (await stat(record.path).then(() => true).catch(() => false)) {
+                    duplicate = record;
+                    break;
+                }
+            }
+            if (duplicate) {
+                await this.safeReply(message, `今天已经下载过相同文件，不重复下载\n${duplicate.path}`);
+                await this.markProcessed(message);
+                return true;
+            }
             await mkdir(targetDir, { recursive: true });
             await writeFile(targetPath, resource.data);
             this.fileDownloads.set(recordKey, {
@@ -3427,13 +3444,20 @@ export class ProxyRuntime {
                 path: targetPath,
                 downloadedAt: Date.now(),
                 bytes: resource.data.length,
+                sha256: digest,
             });
             await this.flushFileDownloads();
             await this.safeReply(message, `${createdDir ? `已创建目录：${targetDir}\n` : ""}文件已下载\n${targetPath}\n大小：${resource.data.length} 字节`);
             await this.audit.append({
                 actor: { system: true },
                 action: "file_downloaded",
-                details: { chatId: group.chatId, messageId: selected.messageId, targetPath, bytes: resource.data.length },
+                details: {
+                    chatId: group.chatId,
+                    messageId: selected.messageId,
+                    targetPath,
+                    bytes: resource.data.length,
+                    sha256: digest,
+                },
             });
         }
         catch (error) {
