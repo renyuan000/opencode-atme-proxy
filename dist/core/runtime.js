@@ -3947,7 +3947,13 @@ export class ProxyRuntime {
                     "现有上下文：",
                     JSON.stringify(current ?? {}),
                     "新增消息：",
-                    ...messages.map((item) => `- ${item.senderName ?? item.senderId}: ${truncateMiddle(item.text, 500)}`),
+                    ...messages.map((item) => {
+                        const attachments = (item.attachments ?? [])
+                            .map((attachment) => attachment.name ?? attachment.kind)
+                            .filter(Boolean)
+                            .join("、");
+                        return `- ${item.senderName ?? item.senderId}: ${truncateMiddle(item.text, 500)}${attachments ? ` [附件：${attachments}]` : ""}`;
+                    }),
                 ].join("\n"),
                 signal: controller.signal,
             });
@@ -4053,7 +4059,8 @@ export class ProxyRuntime {
             });
             return !prefilter.strongExternal;
         });
-        if (messages.length < every)
+        const hasAttachment = messages.some((item) => (item.attachments?.length ?? 0) > 0);
+        if (messages.length < every && !hasAttachment)
             return;
         const chars = messages.reduce((sum, item) => sum + item.text.length, 0);
         const uniqueRatio = new Set(messages.map((item) => item.text.replace(/\s+/g, ""))).size /
@@ -4097,7 +4104,13 @@ export class ProxyRuntime {
                     "现有摘要：",
                     current?.summary ?? "（无）",
                     "新增消息：",
-                    ...messages.map((item) => `- ${item.senderName ?? item.senderId}: ${truncateMiddle(item.text, 500)}`),
+                    ...messages.map((item) => {
+                        const attachments = (item.attachments ?? [])
+                            .map((attachment) => attachment.name ?? attachment.kind)
+                            .filter(Boolean)
+                            .join("、");
+                        return `- ${item.senderName ?? item.senderId}: ${truncateMiddle(item.text, 500)}${attachments ? ` [附件：${attachments}]` : ""}`;
+                    }),
                 ].join("\n"),
                 signal: controller.signal,
             });
