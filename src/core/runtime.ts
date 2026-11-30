@@ -1651,6 +1651,14 @@ export class ProxyRuntime {
     const dedupKey = `${message.platform}:${message.messageId}`;
     const wasSeen = this.dedup.has(dedupKey, message.chat.id);
     await this.messageIngress.handle(message, chatName, wait, force);
+    if (message.chat.kind === "group") {
+      void this.updateGroupSummary(message.platform, message.chat.id).catch((error) => {
+        this.logger.warn("group summary refresh failed", {
+          chatId: message.chat.id,
+          error: toErrorMessage(error),
+        });
+      });
+    }
     if (!wasSeen && this.isMention(message)) {
       this.historyMentions.add(dedupKey, message.chat.id);
     }
@@ -4527,9 +4535,10 @@ export class ProxyRuntime {
         title: `${this.config.opencode.sessionTitlePrefix}:group:${chatId}`,
         text: [
           "你是群聊记录员。只维护摘要，不回答问题、不执行操作。",
-          "只记录与 owner_direction/own_projects 相关的内容；平台资产台账、管理平台、前端页面、联调发布、性能压测/CPU/内存/IO 指标，与核心引擎或 transform 无关时不要写入摘要或 topics。",
-          "旧摘要里如果包含上述无关内容，直接删除，不要保留。",
-          "保留：已确认决策、被否决方案及原因、当前假设、未解决问题、关键表名/接口/字段。",
+          "只记录与本群职责、owner_direction、own_projects 相关的内容；其他领域不要写入摘要或 topics。",
+          "旧摘要里如果包含与本群职责无关的内容，直接删除，不要保留。",
+          `本群职责：${group?.responsibility?.summary ?? profile?.summary ?? profile?.product ?? "（未配置）"}`,
+          "保留：已确认决策、被否决方案及原因、当前假设、未解决问题、关键表名/接口/字段、附件名称与来源。",
           `owner_direction：${focus?.summary || profile?.ownerDirection || "（未配置）"}`,
           `own_projects：${ownProjects.join("、") || "（未配置）"}`,
           "同时识别当前群的讨论主题、阶段性任务和阶段：topics = [{title, summary, phase, status, message_ids}]。",
