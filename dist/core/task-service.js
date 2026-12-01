@@ -174,6 +174,10 @@ export class TaskService {
             });
             return;
         }
+        if (task.ownerDirect && this.options.autoExecute) {
+            await this.options.autoExecute(task, analysis);
+            return;
+        }
         await this.options.sendApproval(task, analysis);
     }
     async appendSupplement(task, message) {
@@ -510,6 +514,7 @@ export class TaskService {
             sourceMessageIds: task.messageIds,
             tags: ["task", ...(task.project ? [task.project] : []), ...task.keywords],
             confidence: 0.9,
+            pinned: false,
         });
         if (analysis.openQuestions.length > 0) {
             this.options.memory.upsert({

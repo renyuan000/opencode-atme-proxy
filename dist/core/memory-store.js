@@ -88,7 +88,7 @@ export class MemoryStore {
             (existing?.sourceMessageIds.length ?? 0) === 0) {
             throw new Error(`memory ${input.kind}:${input.key} requires sourceMessageIds`);
         }
-        const pinned = Boolean(input.pinned || this.pinnedKinds.has(input.kind));
+        const pinned = input.pinned === undefined ? this.pinnedKinds.has(input.kind) : input.pinned;
         const expiresAt = pinned
             ? undefined
             : input.ttlMs !== undefined
@@ -108,7 +108,7 @@ export class MemoryStore {
             ]).slice(-20),
             tags: unique([...(existing?.tags ?? []), ...(input.tags ?? [])]).slice(-20),
             confidence: input.confidence ?? existing?.confidence ?? 0.8,
-            pinned: pinned || Boolean(existing?.pinned),
+            pinned: input.pinned === false ? false : pinned || Boolean(existing?.pinned),
             createdAt: existing?.createdAt ?? now,
             updatedAt: now,
             ...(expiresAt !== undefined ? { expiresAt } : {}),

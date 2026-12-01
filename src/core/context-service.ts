@@ -202,14 +202,14 @@ export class ContextService {
       config.context.enabled && config.context.includeInAnalysis
         ? chatContext.recent(chatKey, 12)
         : [];
-    const records = config.memory.enabled
+    const records = (config.memory.enabled
       ? memory.query({
           platform: task.platform,
           chatId: task.chatId,
           text: `${task.title} ${task.excerpt}`,
           limit: config.memory.injectLimit,
         })
-      : [];
+      : []).filter((record) => !record.key.startsWith(`task:${task.id}`));
     const format = (record: (typeof records)[number]): string =>
       `${record.kind}${record.pinned ? "/pin" : ""}: ${record.key} = ${record.value}`;
     const sourceMessages = source.map(
