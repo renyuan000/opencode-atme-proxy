@@ -1,5 +1,8 @@
 import { createLogger } from "./logger.js";
 import { readJsonFile, writeJsonAtomic, toErrorMessage } from "./util.js";
+function normalizeSessionKey(key) {
+    return key.replace(/:p[0-9a-f]+$/i, "");
+}
 export class SessionStore {
     file;
     sessions = new Map();
@@ -14,7 +17,7 @@ export class SessionStore {
             const data = await readJsonFile(this.file, { version: 1, sessions: {} });
             for (const [key, value] of Object.entries(data.sessions ?? {})) {
                 if (value && typeof value.sessionId === "string") {
-                    this.sessions.set(key, {
+                    const record = {
                         sessionId: value.sessionId,
                         directory: typeof value.directory === "string" ? value.directory : "",
                         updatedAt: typeof value.updatedAt === "number" ? value.updatedAt : 0,
@@ -36,7 +39,14 @@ export class SessionStore {
                             : {}),
                         ...(typeof value.contextKey === "string" ? { contextKey: value.contextKey } : {}),
                         ...(typeof value.archivedAt === "number" ? { archivedAt: value.archivedAt } : {}),
-                    });
+                    };
+                    const normalizedKey = normalizeSessionKey(key);
+                    const existing = this.sessions.get(normalizedKey);
+                    if (!existing || record.updatedAt > existing.updatedAt) {
+                        this.sessions.set(normalizedKey, record);
+                    }
+                    if (normalizedKey !== key)
+                        this.dirty = true;
                 }
             }
         }

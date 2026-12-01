@@ -1259,6 +1259,7 @@ export class ProxyRuntime {
         await this.sentReplies.load();
         await this.cursors.load();
         await this.sessions.load();
+        await this.sessions.flush();
         await this.taskLinks.load();
         await this.tasks.load();
         await this.pending.load();

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -76,6 +76,34 @@ test("session keys move to a new epoch without reusing old workers", async () =>
       .find(([key]) => key.startsWith("worker:reply:feishu:cli_a:group:chat:e2"));
     assert.ok(conversationWorker);
     assert.equal(conversationWorker[1].conversationId, "feishu:cli_a:group:chat");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("session store migrates permission-fingerprinted keys", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-session-migrate-"));
+  try {
+    const file = join(dir, "sessions.json");
+    await writeFile(file, JSON.stringify({
+      version: 1,
+      sessions: {
+        "group:feishu:chat:e2:pdeadbeef00": {
+          sessionId: "old-group",
+          directory: "/repo",
+          updatedAt: 10,
+          createdAt: 10,
+          kind: "group",
+        },
+      },
+    }));
+    const store = new SessionStore(file);
+    await store.load();
+    assert.equal(store.get("group:feishu:chat:e2")?.sessionId, "old-group");
+    await store.flush();
+    const reloaded = new SessionStore(file);
+    await reloaded.load();
+    assert.equal(reloaded.get("group:feishu:chat:e2")?.sessionId, "old-group");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

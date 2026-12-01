@@ -22,6 +22,10 @@ interface SessionFile {
   sessions: Record<string, SessionRecord>;
 }
 
+function normalizeSessionKey(key: string): string {
+  return key.replace(/:p[0-9a-f]+$/i, "");
+}
+
 export class SessionStore {
   private sessions = new Map<string, SessionRecord>();
   private dirty = false;
@@ -39,7 +43,7 @@ export class SessionStore {
       const data = await readJsonFile<SessionFile>(this.file, { version: 1, sessions: {} });
       for (const [key, value] of Object.entries(data.sessions ?? {})) {
         if (value && typeof value.sessionId === "string") {
-          this.sessions.set(key, {
+          const record: SessionRecord = {
             sessionId: value.sessionId,
             directory: typeof value.directory === "string" ? value.directory : "",
             updatedAt: typeof value.updatedAt === "number" ? value.updatedAt : 0,
@@ -63,7 +67,13 @@ export class SessionStore {
               : {}),
             ...(typeof value.contextKey === "string" ? { contextKey: value.contextKey } : {}),
             ...(typeof value.archivedAt === "number" ? { archivedAt: value.archivedAt } : {}),
-          });
+          };
+          const normalizedKey = normalizeSessionKey(key);
+          const existing = this.sessions.get(normalizedKey);
+          if (!existing || record.updatedAt > existing.updatedAt) {
+            this.sessions.set(normalizedKey, record);
+          }
+          if (normalizedKey !== key) this.dirty = true;
         }
       }
     } catch (error) {
