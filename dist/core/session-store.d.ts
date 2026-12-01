@@ -10,6 +10,7 @@ export interface SessionRecord {
     chatId?: string;
     conversationId?: string;
     contextKey?: string;
+    permissionKey?: string;
     archivedAt?: number;
 }
 export declare class SessionStore {
@@ -26,6 +27,7 @@ export declare class SessionStore {
         chatId?: string;
         conversationId?: string;
         contextKey?: string;
+        permissionKey?: string;
         createdAt?: number;
         archivedAt?: number;
     }): void;

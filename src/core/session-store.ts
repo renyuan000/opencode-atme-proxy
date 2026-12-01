@@ -14,6 +14,7 @@ export interface SessionRecord {
   chatId?: string;
   conversationId?: string;
   contextKey?: string;
+  permissionKey?: string;
   archivedAt?: number;
 }
 
@@ -66,6 +67,7 @@ export class SessionStore {
               ? { conversationId: value.conversationId }
               : {}),
             ...(typeof value.contextKey === "string" ? { contextKey: value.contextKey } : {}),
+            ...(typeof value.permissionKey === "string" ? { permissionKey: value.permissionKey } : {}),
             ...(typeof value.archivedAt === "number" ? { archivedAt: value.archivedAt } : {}),
           };
           const normalizedKey = normalizeSessionKey(key);
@@ -91,7 +93,7 @@ export class SessionStore {
     key: string,
     sessionId: string,
     directory: string,
-    meta?: { kind?: SessionKind; taskId?: string; chatId?: string; conversationId?: string; contextKey?: string; createdAt?: number; archivedAt?: number },
+    meta?: { kind?: SessionKind; taskId?: string; chatId?: string; conversationId?: string; contextKey?: string; permissionKey?: string; createdAt?: number; archivedAt?: number },
   ): void {
     const now = Date.now();
     const existing = this.sessions.get(key);
@@ -108,6 +110,9 @@ export class SessionStore {
         : {}),
       ...(meta?.contextKey ?? existing?.contextKey
         ? { contextKey: meta?.contextKey ?? existing?.contextKey }
+        : {}),
+      ...(meta?.permissionKey ?? existing?.permissionKey
+        ? { permissionKey: meta?.permissionKey ?? existing?.permissionKey }
         : {}),
       ...(meta?.archivedAt ?? existing?.archivedAt
         ? { archivedAt: meta?.archivedAt ?? existing?.archivedAt }

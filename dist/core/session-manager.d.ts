@@ -74,6 +74,9 @@ export declare class SessionManager {
     private probeSession;
     private epochFor;
     private sessionKey;
+    private permissionKey;
+    private syncPermission;
+    private syncModel;
     coordinatorSession(platform: string, chatId: string, directory: string, title: string, conversationId?: string): Promise<string>;
     createGroupSession(platform: string, chatId: string, directory: string, conversationId?: string, title?: string): Promise<string>;
     private workerKey;

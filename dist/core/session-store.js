@@ -38,6 +38,7 @@ export class SessionStore {
                             ? { conversationId: value.conversationId }
                             : {}),
                         ...(typeof value.contextKey === "string" ? { contextKey: value.contextKey } : {}),
+                        ...(typeof value.permissionKey === "string" ? { permissionKey: value.permissionKey } : {}),
                         ...(typeof value.archivedAt === "number" ? { archivedAt: value.archivedAt } : {}),
                     };
                     const normalizedKey = normalizeSessionKey(key);
@@ -75,6 +76,9 @@ export class SessionStore {
                 : {}),
             ...(meta?.contextKey ?? existing?.contextKey
                 ? { contextKey: meta?.contextKey ?? existing?.contextKey }
+                : {}),
+            ...(meta?.permissionKey ?? existing?.permissionKey
+                ? { permissionKey: meta?.permissionKey ?? existing?.permissionKey }
                 : {}),
             ...(meta?.archivedAt ?? existing?.archivedAt
                 ? { archivedAt: meta?.archivedAt ?? existing?.archivedAt }
