@@ -2704,6 +2704,7 @@ export class ProxyRuntime {
           });
         }
       }
+      this.taskLinks.cancelRuns(id);
       task.state = "canceled";
       task.updatedAt = Date.now();
       await this.tasks.save(task);
@@ -3077,18 +3078,37 @@ export class ProxyRuntime {
     return /(刚才|刚刚|继续|接着|补充|上面|前面|之前|那个|这个文档|这个任务|这个需求|这条|文档|任务|pcap|抓包|附件)/i.test(message.text);
   }
 
-  private async findActiveDmTask(): Promise<TaskRecord | undefined> {
+  private async findActiveDmTask(message: IncomingMessage): Promise<TaskRecord | undefined> {
     const notifications = this.taskLinks.recentNotifications(10);
     const cutoff = Date.now() - 24 * 3600_000;
+    const group = this.findGroupMentionedIn(message.text);
+    const candidates: TaskRecord[] = [];
     for (const notification of notifications) {
       if (notification.createdAt < cutoff) continue;
+      if (group && notification.chatId !== group.chatId) continue;
       const task = await this.tasks.get(notification.taskId);
       if (!task || task.archivedAt) continue;
       if (task.state === "needs_info" && task.source === "group_scan" && !task.lastAnalyzedAt) continue;
-      if (!["needs_info", "awaiting_approval", "failed", "expired"].includes(task.state)) continue;
-      return task;
+      if (!["candidate", "needs_info", "awaiting_approval", "failed", "expired"].includes(task.state)) continue;
+      candidates.push(task);
     }
-    return undefined;
+    if (candidates.length > 0) {
+      if (!group && new Set(candidates.map((task) => task.chatId)).size > 1) return undefined;
+      return candidates[0];
+    }
+    return group ? this.findActiveTaskForGroup(group.chatId) : undefined;
+  }
+
+  private async findActiveTaskForGroup(chatId: string): Promise<TaskRecord | undefined> {
+    const tasks = await this.tasks.list();
+    return tasks
+      .filter(
+        (task) =>
+          !task.archivedAt &&
+          task.chatId === chatId &&
+          ["candidate", "needs_info", "awaiting_approval", "failed", "expired", "analyzing"].includes(task.state),
+      )
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0];
   }
 
   private asksForAnalysis(text: string): boolean {
@@ -3106,7 +3126,7 @@ export class ProxyRuntime {
     const replyTo = message.replyToMessageId;
     const activeTask =
       !replyTo && this.isDmTaskFollowup(message)
-        ? await this.findActiveDmTask()
+        ? await this.findActiveDmTask(message)
         : undefined;
     if (!replyTo && !activeTask) return false;
     const tasks = await this.tasks.list();
@@ -3141,6 +3161,26 @@ export class ProxyRuntime {
     if (!task && replyTo) {
       const tombstone = this.taskLinks.findTombstoneByMessageAny(replyTo);
       if (tombstone) task = await this.restoreTombstone(tombstone);
+    }
+    const explicitGroup = this.findGroupMentionedIn(message.text);
+    const explicitTaskId = this.taskIdsFrom(message.text)[0];
+    if (explicitTaskId) {
+      const explicit = await this.tasks.get(explicitTaskId);
+      if (explicit && !explicit.archivedAt) task = explicit;
+    }
+    if (explicitGroup) {
+      if (task && task.chatId !== explicitGroup.chatId) {
+        this.logger.info("owner supplement overrides linked task by explicit group", {
+          linkedTaskId: task.id,
+          linkedChatId: task.chatId,
+          explicitChatId: explicitGroup.chatId,
+          messageId: message.messageId,
+        });
+      }
+      task =
+        explicitTaskId && task?.chatId === explicitGroup.chatId
+          ? task
+          : await this.findActiveTaskForGroup(explicitGroup.chatId);
     }
     if (!task) return false;
     const state = await this.taskService.appendSupplement(task, message);
@@ -4637,6 +4677,9 @@ export class ProxyRuntime {
     }
     if (action.action === "task_delete_confirm") {
       const group = (await this.describeTask(task)).chatLabel;
+      if (["analyzing", "executing", "verifying", "approved", "awaiting_merge"].includes(task.state)) {
+        await this.cancelTasks(task.id);
+      }
       const result = await this.purgeTaskIds(
         [task.id],
         "owner_card_delete",

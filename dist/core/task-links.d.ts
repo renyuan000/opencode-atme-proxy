@@ -46,6 +46,7 @@ export declare class ScopedTaskLinks {
         taskId: string;
         role: string;
     } | undefined;
+    cancelRuns(taskId: string): void;
     startRun(input: {
         taskId: string;
         chatId: string;

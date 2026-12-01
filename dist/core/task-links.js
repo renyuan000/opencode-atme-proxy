@@ -110,6 +110,10 @@ export class ScopedTaskLinks {
     findBySession(chatId, sessionId) {
         return this.store(chatId).findBySession(sessionId);
     }
+    cancelRuns(taskId) {
+        for (const store of this.stores.values())
+            store.cancelRuns(taskId);
+    }
     startRun(input) {
         return this.store(input.chatId).startRun(input);
     }

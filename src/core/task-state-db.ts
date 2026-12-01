@@ -383,6 +383,14 @@ export class TaskStateDb {
       .run(sessionId, now, now + 5 * 60_000, runId);
   }
 
+  cancelRuns(taskId: string): void {
+    this.db
+      .prepare(
+        "UPDATE task_runs SET status = 'canceled', heartbeat_at = ? WHERE task_id = ? AND status IN ('queued','running','analyzing')",
+      )
+      .run(Date.now(), taskId);
+  }
+
   staleRuns(stallMs: number): TaskRun[] {
     const cutoff = Date.now() - stallMs;
     const rows = this.db.prepare(

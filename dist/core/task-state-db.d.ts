@@ -75,6 +75,7 @@ export declare class TaskStateDb {
         status?: string;
     }): TaskRun;
     attachRunSession(runId: string, sessionId: string): void;
+    cancelRuns(taskId: string): void;
     staleRuns(stallMs: number): TaskRun[];
     markRunStalled(runId: string): void;
     touchRun(runId: string): void;

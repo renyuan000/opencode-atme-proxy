@@ -138,6 +138,10 @@ export class ScopedTaskLinks {
     return this.store(chatId).findBySession(sessionId);
   }
 
+  cancelRuns(taskId: string): void {
+    for (const store of this.stores.values()) store.cancelRuns(taskId);
+  }
+
   startRun(input: { taskId: string; chatId: string; role: string; stage: string; sessionId?: string; status?: string }): TaskRun {
     return this.store(input.chatId).startRun(input);
   }

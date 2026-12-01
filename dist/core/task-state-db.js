@@ -304,6 +304,11 @@ export class TaskStateDb {
         this.db.prepare("UPDATE task_runs SET session_id = ?, status = 'running', heartbeat_at = ?, lease_until = ? WHERE id = ?")
             .run(sessionId, now, now + 5 * 60_000, runId);
     }
+    cancelRuns(taskId) {
+        this.db
+            .prepare("UPDATE task_runs SET status = 'canceled', heartbeat_at = ? WHERE task_id = ? AND status IN ('queued','running','analyzing')")
+            .run(Date.now(), taskId);
+    }
     staleRuns(stallMs) {
         const cutoff = Date.now() - stallMs;
         const rows = this.db.prepare("SELECT * FROM task_runs WHERE status = 'running' AND heartbeat_at < ? ORDER BY started_at").all(cutoff);
