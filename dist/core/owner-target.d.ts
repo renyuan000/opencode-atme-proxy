@@ -5,7 +5,10 @@ export interface OwnerTarget {
     conversationId?: string;
     chatName?: string;
     sourceMessageId?: string;
+    /** Last bot/DM message sent for this target. */
+    messageId?: string;
     taskId?: string;
+    text?: string;
     updatedAt: number;
 }
 export declare class OwnerTargetStore {

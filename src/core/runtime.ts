@@ -463,8 +463,8 @@ export class ProxyRuntime {
       logger: this.logger.child("approval"),
       ownerOpenId: () => this.ownerOpenId(),
       sendToApprover: (text) => this.sendToApprover(text),
-      sendOwnerNotification: (view) => this.notificationService.sendOwnerNotification(view),
-      sendOwnerNotificationResult: (view) => this.notificationService.sendOwnerNotificationResult(view),
+      sendOwnerNotification: (view) => this.sendOwnerNotification(view),
+      sendOwnerNotificationResult: (view) => this.sendOwnerNotificationResult(view),
       linkTaskMessage: (chatId, messageId, taskId) => this.taskLinks.linkMessage(chatId, messageId, taskId),
       approveReply: (action, pending) => this.approveReply(action, pending),
       sentReplies: this.sentReplies as unknown as SentReplyStore,
@@ -832,8 +832,8 @@ export class ProxyRuntime {
         });
       },
       sendToApprover: (text) => this.sendToApprover(text),
-      sendOwnerNotification: (view) => this.notificationService.sendOwnerNotification(view),
-      sendOwnerNotificationResult: (view) => this.notificationService.sendOwnerNotificationResult(view),
+      sendOwnerNotification: (view) => this.sendOwnerNotification(view),
+      sendOwnerNotificationResult: (view) => this.sendOwnerNotificationResult(view),
       linkTaskMessage: (chatId, messageId, taskId) =>
         this.taskLinks.linkMessage(chatId, messageId, taskId),
       publishTaskEvent: ({ chatId, taskId, type, payload }) =>
@@ -887,8 +887,8 @@ export class ProxyRuntime {
       },
       sendToApprover: (text) => this.sendToApprover(text),
       sendToOwner: (text) => this.sendToOwner(text),
-      sendOwnerNotification: (view) => this.notificationService.sendOwnerNotification(view),
-      sendOwnerNotificationResult: (view) => this.notificationService.sendOwnerNotificationResult(view),
+      sendOwnerNotification: (view) => this.sendOwnerNotification(view),
+      sendOwnerNotificationResult: (view) => this.sendOwnerNotificationResult(view),
       linkTaskMessage: (chatId, messageId, taskId) => this.taskLinks.linkMessage(chatId, messageId, taskId),
       startTaskRun: async (input) => this.taskLinks.startRun(input),
       attachTaskRunSession: async (runId, sessionId, chatId) =>
@@ -953,7 +953,7 @@ export class ProxyRuntime {
       analyzeTask: (task) => this.analyzeTask(task),
       track: (promise) => this.track(promise),
       sendToOwner: (text) => this.sendToOwner(text),
-      sendOwnerNotification: (view) => this.notificationService.sendOwnerNotification(view),
+      sendOwnerNotification: (view) => this.sendOwnerNotification(view),
       messageLinkFor: (_chatId, messageId) => this.resolveMessageLink(messageId),
       describeTask: (task) => this.describeTask(task),
     });
@@ -1127,7 +1127,7 @@ export class ProxyRuntime {
       markProcessed: (message) => this.markProcessed(message),
       sendToApprover: (text) => this.sendToApprover(text),
       sendToOwner: (text) => this.sendToOwner(text),
-      sendOwnerNotification: (view) => this.notificationService.sendOwnerNotification(view),
+      sendOwnerNotification: (view) => this.sendOwnerNotification(view),
       chatLabelFor: (chatId) => this.notificationService.fetchChatName(chatId),
     });
   }
@@ -1352,8 +1352,60 @@ export class ProxyRuntime {
     return label.trim() || undefined;
   }
 
-  private sendToOwner(text: string, sourceMessageId?: string): Promise<boolean> {
-    return this.notificationService.sendToOwner(text, sourceMessageId);
+  private async sendToOwner(text: string, sourceMessageId?: string): Promise<boolean> {
+    const ok = await this.notificationService.sendToOwner(text, sourceMessageId);
+    if (ok) {
+      await this.rememberOwnerAnchor({ text, ...(sourceMessageId ? { sourceMessageId } : {}) });
+    }
+    return ok;
+  }
+
+  private async sendOwnerNotification(view: NotificationView): Promise<boolean> {
+    return (await this.sendOwnerNotificationResult(view)).ok;
+  }
+
+  private async sendOwnerNotificationResult(
+    view: NotificationView,
+  ): Promise<{ ok: boolean; messageId?: string }> {
+    const result = await this.notificationService.sendOwnerNotificationResult(view);
+    if (result.ok) {
+      const taskId = view.footer?.match(/task_[a-f0-9]{6,}/i)?.[0];
+      const text = [
+        view.title,
+        ...view.sections.flatMap((section) => [section.title, section.detail ?? ""]),
+      ].filter(Boolean).join("\n");
+      await this.rememberOwnerAnchor({
+        ...(result.messageId ? { messageId: result.messageId } : {}),
+        ...(taskId ? { taskId } : {}),
+        text,
+      });
+    }
+    return result;
+  }
+
+  private async rememberOwnerAnchor(input: {
+    messageId?: string;
+    text: string;
+    taskId?: string;
+    sourceMessageId?: string;
+  }): Promise<void> {
+    const ownerId = this.ownerOpenId();
+    if (!ownerId) return;
+    const task = input.taskId
+      ? await this.tasks.get(input.taskId)
+      : input.sourceMessageId
+        ? await this.tasks.get(this.taskLinks.findByMessageAny(input.sourceMessageId) ?? "")
+        : undefined;
+    this.ownerTargets.set({
+      ownerId,
+      chatId: task?.chatId ?? "dm",
+      ...(task?.chatName ? { chatName: task.chatName } : {}),
+      ...(input.sourceMessageId ? { sourceMessageId: input.sourceMessageId } : {}),
+      ...(input.messageId ? { messageId: input.messageId } : {}),
+      ...(task ? { taskId: task.id } : {}),
+      text: truncateMiddle(input.text.replace(/\s+/g, " "), 500),
+      updatedAt: Date.now(),
+    });
   }
 
   private sendOwnerReply(
@@ -1368,16 +1420,24 @@ export class ProxyRuntime {
     );
   }
 
-  private sendOwnerReplyResult(
+  private async sendOwnerReplyResult(
     message: IncomingMessage,
     text: string,
     replyToMessageId?: string,
-  ): ReturnType<NotificationService["sendOwnerReplyResult"]> {
-    return this.notificationService.sendOwnerReplyResult(
+  ): Promise<{ ok: boolean; messageId?: string }> {
+    const result = await this.notificationService.sendOwnerReplyResult(
       message,
       text,
       replyToMessageId ?? message.replyToMessageId,
     );
+    if (result.ok) {
+      await this.rememberOwnerAnchor({
+        ...(result.messageId ? { messageId: result.messageId } : {}),
+        text,
+        ...(message.replyToMessageId ? { sourceMessageId: message.replyToMessageId } : { sourceMessageId: message.messageId }),
+      });
+    }
+    return result;
   }
 
   private async acknowledge(message: IncomingMessage): Promise<void> {
@@ -1638,7 +1698,7 @@ export class ProxyRuntime {
       ) {
         const lines = targets.map(
           (target, index) =>
-            `${index + 1}. 群「${target.chatName ?? target.chatId}」 chatId=${target.chatId}${target.sourceMessageId ? ` messageId=${target.sourceMessageId}` : ""}`,
+            `${index + 1}. 群「${target.chatName ?? target.chatId}」 chatId=${target.chatId}${target.sourceMessageId ? ` messageId=${target.sourceMessageId}` : ""}${target.taskId ? ` task=${target.taskId}` : ""}${target.text ? `\n   最近内容：${target.text}` : ""}`,
         );
         message = {
           ...message,
@@ -3096,6 +3156,14 @@ export class ProxyRuntime {
       if (!group && new Set(candidates.map((task) => task.chatId)).size > 1) return undefined;
       return candidates[0];
     }
+    const ownerId = this.ownerOpenId();
+    const anchor = ownerId ? this.ownerTargets.get(ownerId) : undefined;
+    if (anchor?.taskId) {
+      const task = await this.tasks.get(anchor.taskId);
+      if (task && !task.archivedAt && ["candidate", "needs_info", "awaiting_approval", "failed", "expired"].includes(task.state)) {
+        return task;
+      }
+    }
     return group ? this.findActiveTaskForGroup(group.chatId) : undefined;
   }
 
@@ -3183,7 +3251,18 @@ export class ProxyRuntime {
           : await this.findActiveTaskForGroup(explicitGroup.chatId);
     }
     if (!task) return false;
-    const state = await this.taskService.appendSupplement(task, message);
+    let supplement = message;
+    if (replyTo) {
+      try {
+        supplement = (await this.replyService.enrichWithQuoted(message)).message;
+      } catch (error) {
+        this.logger.warn("failed to enrich quoted task supplement", {
+          messageId: message.messageId,
+          error: toErrorMessage(error),
+        });
+      }
+    }
+    const state = await this.taskService.appendSupplement(task, supplement);
     await this.markProcessed(message);
     const group = task.chatName ?? this.config.platforms.feishu.groups.find(
       (item) => item.chatId === task.chatId,
