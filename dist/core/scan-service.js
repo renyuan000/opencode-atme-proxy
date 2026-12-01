@@ -340,10 +340,11 @@ export class ScanService {
     async sendAttentionNotice(message, classification) {
         const id = await this.rememberAttention(message, classification);
         const group = await this.groupLabel(message.chat.id, message.chat.name);
+        const sender = await this.resolveSenderLabel(message);
         const text = [
             "群消息需要你关注",
             `群：${group}`,
-            `发送人：${message.sender.displayName ?? message.sender.id}`,
+            `发送人：${sender}`,
             `内容：${truncate(message.text, 200)}`,
             `判断：${classification.reason}`,
             `建议：${suggestedActionLabel(classification.actionability)}`,
@@ -355,7 +356,7 @@ export class ScanService {
             headerMeta: { right: classification.actionability ?? "关注" },
             sections: [
                 {
-                    title: message.sender.displayName ?? message.sender.id,
+                    title: sender,
                     meta: formatLocalTime(message.createdAt),
                     detail: [
                         `内容：${truncate(message.text, 300)}`,
@@ -485,6 +486,7 @@ export class ScanService {
             ].join("\n");
             if (this.options.sendOwnerNotification) {
                 const failedMessages = enriched.filter((message) => failed.includes(message.messageId));
+                const failedLabels = await Promise.all(failedMessages.slice(0, 5).map((message) => this.resolveSenderLabel(message)));
                 const sections = [
                     {
                         title: "筛选模型失败",
@@ -496,8 +498,8 @@ export class ScanService {
                             log,
                         ].join("\n"),
                     },
-                    ...failedMessages.slice(0, 5).map((message) => ({
-                        title: message.sender.displayName ?? message.sender.id,
+                    ...failedMessages.slice(0, 5).map((message, index) => ({
+                        title: failedLabels[index] ?? "成员",
                         meta: formatLocalTime(message.createdAt),
                         quote: truncate(message.text.replace(/\s+/g, " "), 180),
                         ...(message.messageLink
@@ -616,7 +618,7 @@ export class ScanService {
         }));
         for (const message of highlighted.slice(0, 8)) {
             const item = byId.get(message.messageId);
-            const sender = senderNames.get(message.messageId) ?? message.sender.id;
+            const sender = senderNames.get(message.messageId) ?? "成员";
             const time = formatLocalTime(message.createdAt);
             const reason = item?.reason ? `｜判断：${truncate(item.reason, 80)}` : "";
             const action = item?.actionability ? `｜类型：${item.actionability}` : "";
@@ -648,7 +650,7 @@ export class ScanService {
                 const link = messageLinks[index];
                 const attentionId = attentionIds[index];
                 return {
-                    title: `${formatLocalTime(message.createdAt)} ${senderNames.get(message.messageId) ?? message.sender.id}`,
+                    title: `${formatLocalTime(message.createdAt)} ${senderNames.get(message.messageId) ?? "成员"}`,
                     ...(item?.actionability ? { meta: item.actionability } : {}),
                     quote: truncate(message.text.replace(/\s+/g, " "), 160),
                     ...(item?.reason ? { detail: `判断：${truncate(item.reason, 80)}` } : {}),
@@ -715,7 +717,7 @@ export class ScanService {
         catch {
             // keep id as last resort
         }
-        return message.sender.id;
+        return "成员";
     }
     hasMedia(message) {
         return (message.attachments ?? []).some((attachment) => attachment.kind === "image" || attachment.kind === "file");

@@ -3171,8 +3171,7 @@ export class ProxyRuntime {
     const sent = await this.sendToOwner(
       [
         "有人试图私聊机器人，已被拦截。",
-        `发送人：${message.sender.displayName ?? message.sender.id}`,
-        `ID：${message.sender.id}`,
+        `发送人：${message.sender.displayName ?? "成员"}`,
         `内容：${truncate(preview, 160)}`,
       ].join("\n"),
     );
@@ -4678,7 +4677,7 @@ export class ProxyRuntime {
     const text = [
       mode === "decision" ? "群里有人 @机器人，需要你判断是否要做" : "群里有人 @机器人，仅需你知会",
       `类型：${intent.kind}`,
-      `来源：${group} / ${message.sender.displayName ?? message.sender.id}`,
+      `来源：${group} / ${(await this.resolveSenderLabel(message.sender.id, message.messageId)) ?? "成员"}`,
       `群聊：https://applink.feishu.cn/client/chat/open?openChatId=${encodeURIComponent(message.chat.id)}`,
       `内容：${truncate(intent.summary ?? message.text, 240)}`,
       `判断：${intent.reason}`,
@@ -4694,7 +4693,7 @@ export class ProxyRuntime {
           title: intent.summary ?? truncate(message.text, 120),
           meta: mode === "decision" ? "待判断" : "仅知会",
           detail: [
-            `来源：${group} / ${message.sender.displayName ?? message.sender.id}`,
+            `来源：${group} / ${(await this.resolveSenderLabel(message.sender.id, message.messageId)) ?? "成员"}`,
             `判断：${intent.reason}`,
             ...(intent.suggestedAction ? [`建议：${intent.suggestedAction}`] : []),
             ...(analysis ? [`分析：${truncate(analysis, 600)}`] : []),
