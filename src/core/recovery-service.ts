@@ -33,6 +33,7 @@ export interface RecoveryServiceOptions {
   ingestBatch(messages: IncomingMessage[]): Promise<void>;
   analyzeTask(task: TaskRecord): Promise<void>;
   track<T>(promise: Promise<T>): Promise<T>;
+  cancelTaskRuns?(taskId: string): void;
   sendToOwner(text: string): Promise<boolean>;
   sendOwnerNotification?(view: NotificationView): Promise<boolean>;
   messageLinkFor?(chatId: string, messageId: string): Promise<string | undefined>;
@@ -293,6 +294,7 @@ export class RecoveryService {
     const tasks = await this.options.tasks.list();
     let resumed = 0;
     let interrupted = 0;
+    const resumedDetails: Array<{ task: TaskRecord; chatLabel: string; action: string }> = [];
     const pendingNotices: PendingTaskNotice[] = [];
     for (const task of tasks) {
       if (task.archivedAt) continue;
@@ -331,6 +333,12 @@ export class RecoveryService {
         task.state = "analyzing";
         task.updatedAt = now;
         await this.options.tasks.save(task);
+        this.options.cancelTaskRuns?.(task.id);
+        const labels = (await this.options.describeTask?.(task)) ?? {
+          chatLabel: task.chatName ?? "群",
+          senderLabel: task.requester.displayName ?? "成员",
+        };
+        resumedDetails.push({ task, chatLabel: labels.chatLabel, action: "分析续作" });
         this.options.track(this.options.analyzeTask(task)).catch((error) => {
           this.options.logger.error("resumed task analysis failed", {
             taskId: task.id,
@@ -357,6 +365,7 @@ export class RecoveryService {
           chatLabel: labels.chatLabel,
           senderLabel: labels.senderLabel,
         });
+        resumedDetails.push({ task, chatLabel: labels.chatLabel, action: "待处理提醒" });
         resumed++;
       }
     }
@@ -367,11 +376,19 @@ export class RecoveryService {
         "可直接点「重新分析」或「归档/不再提醒」；归档不会删除任务和审计。",
       );
     }
-    this.options.logger.info("task resume finished", { resumed, interrupted });
+    this.options.logger.info("task resume finished", {
+      resumed,
+      interrupted,
+      tasks: resumedDetails.map((item) => item.task.id),
+    });
     if (resumed > 0 || interrupted > 0) {
-      await this.options.sendToOwner(
+      await this.options.sendToOwner([
         `启动恢复：续作 ${resumed} 个未完成任务，中断 ${interrupted} 个执行。`,
-      );
+        ...resumedDetails.slice(0, 8).map(
+          (item) =>
+            `- [${item.action}] ${item.chatLabel} / ${item.task.id}\n  ${item.task.title}`,
+        ),
+      ].join("\n"));
     }
   }
 }

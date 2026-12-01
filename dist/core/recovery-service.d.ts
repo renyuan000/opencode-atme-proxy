@@ -30,6 +30,7 @@ export interface RecoveryServiceOptions {
     ingestBatch(messages: IncomingMessage[]): Promise<void>;
     analyzeTask(task: TaskRecord): Promise<void>;
     track<T>(promise: Promise<T>): Promise<T>;
+    cancelTaskRuns?(taskId: string): void;
     sendToOwner(text: string): Promise<boolean>;
     sendOwnerNotification?(view: NotificationView): Promise<boolean>;
     messageLinkFor?(chatId: string, messageId: string): Promise<string | undefined>;

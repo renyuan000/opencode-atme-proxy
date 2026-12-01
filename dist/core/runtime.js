@@ -748,6 +748,7 @@ export class ProxyRuntime {
             ingestBatch: (messages) => this.ingestBatch(messages),
             analyzeTask: (task) => this.analyzeTask(task),
             track: (promise) => this.track(promise),
+            cancelTaskRuns: (taskId) => this.taskLinks.cancelRuns(taskId),
             sendToOwner: (text) => this.sendToOwner(text),
             sendOwnerNotification: (view) => this.sendOwnerNotification(view),
             messageLinkFor: (_chatId, messageId) => this.resolveMessageLink(messageId),
@@ -1748,7 +1749,23 @@ export class ProxyRuntime {
         const task = await this.tasks.get(taskId);
         if (!task)
             return `找不到任务：${taskId}`;
-        if (["analyzing", "executing", "verifying"].includes(task.state)) {
+        if (task.state === "analyzing") {
+            await this.cancelTasks(task.id);
+            const latest = (await this.tasks.get(task.id)) ?? task;
+            latest.state = "analyzing";
+            latest.archivedAt = undefined;
+            latest.archivedReason = undefined;
+            latest.updatedAt = Date.now();
+            await this.tasks.save(latest);
+            this.track(this.taskService.analyzeTask(latest)).catch((error) => {
+                this.logger.error("manual task analysis restart failed", {
+                    taskId: latest.id,
+                    error: toErrorMessage(error),
+                });
+            });
+            return `已取消旧分析并重新开始：${latest.title}\n${latest.id}`;
+        }
+        if (["executing", "verifying"].includes(task.state)) {
             return `任务正在处理中：${task.id} [${task.state}]`;
         }
         task.archivedAt = undefined;
@@ -4451,8 +4468,9 @@ export class ProxyRuntime {
             });
             return { ok: true, toast: "已归档并停止提醒；任务和审计仍保留" };
         }
-        if (task.state === "analyzing")
-            return { ok: true, toast: "该任务正在分析中" };
+        if (task.state === "analyzing") {
+            return { ok: true, toast: await this.analyzePendingTask(task.id) };
+        }
         if (!["candidate", "needs_info", "awaiting_approval", "failed", "expired"].includes(task.state)) {
             return { ok: false, toast: `当前状态不能重新分析：${task.state}` };
         }
