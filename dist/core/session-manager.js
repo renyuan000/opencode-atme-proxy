@@ -118,6 +118,9 @@ export class SessionManager {
         if (existing && existing.directory === input.directory) {
             const alive = await this.probeSession(existing.sessionId, existing.directory);
             if (alive === "unsupported" || alive === "unknown" || (alive && !alive.timeArchived)) {
+                if (input.permission && this.options.bridge.updatePermission) {
+                    await this.options.bridge.updatePermission(existing.sessionId, input.permission, input.directory);
+                }
                 if (input.model && this.options.bridge.switchModel) {
                     await this.options.bridge.switchModel(existing.sessionId, input.model);
                 }

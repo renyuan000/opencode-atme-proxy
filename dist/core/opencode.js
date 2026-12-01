@@ -132,6 +132,15 @@ export class HttpOpenCodeBridge {
         }
         return { text, usage };
     }
+    async updatePermission(sessionId, permission, directory) {
+        const result = await this.client.session.update({
+            sessionID: sessionId,
+            ...(directory ? { directory } : {}),
+            permission,
+        });
+        if (result.error)
+            throw new Error(`updatePermission failed: ${formatError(result.error)}`);
+    }
     async switchModel(sessionId, model) {
         const result = await this.client.v2.session.switchModel({
             sessionID: sessionId,
@@ -279,6 +288,15 @@ export class InjectedOpenCodeBridge {
             usage.totalTokens += part.tokens.total ?? part.tokens.input + part.tokens.output + part.tokens.reasoning;
         }
         return { text, usage };
+    }
+    async updatePermission(sessionId, permission, directory) {
+        const result = await this.client.session.update({
+            sessionID: sessionId,
+            ...(directory ? { directory } : {}),
+            permission,
+        });
+        if (result.error)
+            throw new Error(`updatePermission failed: ${formatError(result.error)}`);
     }
     async switchModel(sessionId, model) {
         const result = await this.client.v2.session.switchModel({

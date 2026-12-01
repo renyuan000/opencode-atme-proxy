@@ -49,6 +49,11 @@ export interface OpenCodeBridge {
         providerID: string;
         modelID: string;
     }): Promise<void>;
+    updatePermission?(sessionId: string, permission: Array<{
+        permission: string;
+        pattern: string;
+        action: "allow" | "deny" | "ask";
+    }>, directory?: string): Promise<void>;
     promptWithUsage?(sessionId: string, input: SessionPromptInput): Promise<PromptResult>;
     deleteSession(sessionId: string): Promise<void>;
     getClient(): OpencodeClient;
@@ -85,6 +90,11 @@ export declare class HttpOpenCodeBridge implements OpenCodeBridge {
     createSession(input: SessionCreateInput): Promise<string>;
     prompt(sessionId: string, input: SessionPromptInput): Promise<string>;
     promptWithUsage(sessionId: string, input: SessionPromptInput): Promise<PromptResult>;
+    updatePermission(sessionId: string, permission: Array<{
+        permission: string;
+        pattern: string;
+        action: "allow" | "deny" | "ask";
+    }>, directory?: string): Promise<void>;
     switchModel(sessionId: string, model: {
         providerID: string;
         modelID: string;
@@ -110,6 +120,11 @@ export declare class InjectedOpenCodeBridge implements OpenCodeBridge {
     createSession(input: SessionCreateInput): Promise<string>;
     prompt(sessionId: string, input: SessionPromptInput): Promise<string>;
     promptWithUsage(sessionId: string, input: SessionPromptInput): Promise<PromptResult>;
+    updatePermission(sessionId: string, permission: Array<{
+        permission: string;
+        pattern: string;
+        action: "allow" | "deny" | "ask";
+    }>, directory?: string): Promise<void>;
     switchModel(sessionId: string, model: {
         providerID: string;
         modelID: string;

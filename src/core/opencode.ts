@@ -49,6 +49,7 @@ export interface OpenCodeBridge {
   createSession(input: SessionCreateInput): Promise<string>;
   prompt(sessionId: string, input: SessionPromptInput): Promise<string>;
   switchModel?(sessionId: string, model: { providerID: string; modelID: string }): Promise<void>;
+  updatePermission?(sessionId: string, permission: Array<{ permission: string; pattern: string; action: "allow" | "deny" | "ask" }>, directory?: string): Promise<void>;
   promptWithUsage?(sessionId: string, input: SessionPromptInput): Promise<PromptResult>;
   deleteSession(sessionId: string): Promise<void>;
   getClient(): OpencodeClient;
@@ -200,6 +201,19 @@ export class HttpOpenCodeBridge implements OpenCodeBridge {
     return { text, usage };
   }
 
+  async updatePermission(
+    sessionId: string,
+    permission: Array<{ permission: string; pattern: string; action: "allow" | "deny" | "ask" }>,
+    directory?: string,
+  ): Promise<void> {
+    const result = await this.client.session.update({
+      sessionID: sessionId,
+      ...(directory ? { directory } : {}),
+      permission,
+    });
+    if (result.error) throw new Error(`updatePermission failed: ${formatError(result.error)}`);
+  }
+
   async switchModel(sessionId: string, model: { providerID: string; modelID: string }): Promise<void> {
     const result = await this.client.v2.session.switchModel({
       sessionID: sessionId,
@@ -349,6 +363,19 @@ export class InjectedOpenCodeBridge implements OpenCodeBridge {
       usage.totalTokens += part.tokens.total ?? part.tokens.input + part.tokens.output + part.tokens.reasoning;
     }
     return { text, usage };
+  }
+
+  async updatePermission(
+    sessionId: string,
+    permission: Array<{ permission: string; pattern: string; action: "allow" | "deny" | "ask" }>,
+    directory?: string,
+  ): Promise<void> {
+    const result = await this.client.session.update({
+      sessionID: sessionId,
+      ...(directory ? { directory } : {}),
+      permission,
+    });
+    if (result.error) throw new Error(`updatePermission failed: ${formatError(result.error)}`);
   }
 
   async switchModel(sessionId: string, model: { providerID: string; modelID: string }): Promise<void> {
