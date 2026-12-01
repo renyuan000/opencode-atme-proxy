@@ -92,6 +92,7 @@ import {
 import { parseOwnerCommand, type OwnerCommand } from "./owner-command.js";
 import { OwnerStore } from "./owner-store.js";
 import { OwnerTargetStore } from "./owner-target.js";
+import { DmAnchorStore, type DmAnchor } from "./dm-anchor.js";
 import { ScopedDocumentCache } from "./document-cache.js";
 import { ScopedDocumentRefs } from "./document-ref-store.js";
 import { JobStore } from "./job-store.js";
@@ -320,6 +321,7 @@ export class ProxyRuntime {
   private readonly sentReplies: ScopedSentReplies;
   private readonly ownerAccess: OwnerAccessService;
   private readonly ownerTargets: OwnerTargetStore;
+  private readonly ownerDmAnchor: DmAnchorStore;
   private readonly documentCache: ScopedDocumentCache;
   private readonly documentRefs: ScopedDocumentRefs;
   private readonly groupKnowledge: ScopedGroupKnowledge;
@@ -498,6 +500,10 @@ export class ProxyRuntime {
     this.ownerTargets = new OwnerTargetStore(
       join(this.stateDir, "owner-target.json"),
       this.logger.child("owner-target"),
+    );
+    this.ownerDmAnchor = new DmAnchorStore(
+      join(this.stateDir, "owner-dm-anchor.json"),
+      this.logger.child("dm-anchor"),
     );
     this.ownerAccess = new OwnerAccessService({
       config: this.config,
@@ -1388,6 +1394,7 @@ export class ProxyRuntime {
     text: string;
     taskId?: string;
     sourceMessageId?: string;
+    dmChatId?: string;
   }): Promise<void> {
     const ownerId = this.ownerOpenId();
     if (!ownerId) return;
@@ -1396,16 +1403,17 @@ export class ProxyRuntime {
       : input.sourceMessageId
         ? await this.tasks.get(this.taskLinks.findByMessageAny(input.sourceMessageId) ?? "")
         : undefined;
-    this.ownerTargets.set({
+    this.ownerDmAnchor.set({
       ownerId,
-      chatId: task?.chatId ?? "dm",
-      ...(task?.chatName ? { chatName: task.chatName } : {}),
-      ...(input.sourceMessageId ? { sourceMessageId: input.sourceMessageId } : {}),
-      ...(input.messageId ? { messageId: input.messageId } : {}),
+      ...(input.dmChatId ? { dmChatId: input.dmChatId } : {}),
+      ...(input.messageId ? { botMessageId: input.messageId } : {}),
       ...(task ? { taskId: task.id } : {}),
+      ...(task?.chatId ? { groupChatId: task.chatId } : {}),
+      ...(task?.chatName ? { groupName: task.chatName } : {}),
       text: truncateMiddle(input.text.replace(/\s+/g, " "), 500),
       updatedAt: Date.now(),
     });
+    await this.ownerDmAnchor.flush();
   }
 
   private sendOwnerReply(
@@ -1564,6 +1572,7 @@ export class ProxyRuntime {
     await this.evidence.prune();
     await this.ownerAccess.load();
     await this.ownerTargets.load();
+    await this.ownerDmAnchor.load();
     await this.documentCache.load();
     await this.documentRefs.load();
     this.ownerAccess.reconcile();
@@ -1649,6 +1658,7 @@ export class ProxyRuntime {
       this.groupContext.flush(),
       this.ownerAccess.flush(),
       this.ownerTargets.flush(),
+      this.ownerDmAnchor.flush(),
       this.documentCache.flush(),
       this.documentRefs.flush(),
       this.groupKnowledge.flush(),
@@ -3137,7 +3147,7 @@ export class ProxyRuntime {
     const group = this.findGroupMentionedIn(message.text);
     if (group) return this.findActiveTaskForGroup(group.chatId);
     const ownerId = this.ownerOpenId();
-    const anchor = ownerId ? this.ownerTargets.get(ownerId) : undefined;
+    const anchor = ownerId ? this.ownerDmAnchor.get(ownerId) : undefined;
     if (!anchor?.taskId) return undefined;
     const task = await this.tasks.get(anchor.taskId);
     if (task && !task.archivedAt && ["candidate", "needs_info", "awaiting_approval", "failed", "expired"].includes(task.state)) {
@@ -3148,7 +3158,7 @@ export class ProxyRuntime {
 
   private async shouldContinueDmAnchor(
     message: IncomingMessage,
-    anchor: { text?: string; taskId?: string },
+    anchor: Pick<DmAnchor, "text" | "taskId">,
   ): Promise<boolean> {
     if (!anchor.text) return true;
     const controller = new AbortController();
@@ -3217,7 +3227,7 @@ export class ProxyRuntime {
     let activeTask = !replyTo ? await this.findActiveDmTask(message) : undefined;
     if (!replyTo && !explicitGroup && !explicitTaskId && activeTask) {
       const ownerId = this.ownerOpenId();
-      const anchor = ownerId ? this.ownerTargets.get(ownerId) : undefined;
+      const anchor = ownerId ? this.ownerDmAnchor.get(ownerId) : undefined;
       if (anchor && !(await this.shouldContinueDmAnchor(message, anchor))) {
         activeTask = undefined;
         this.logger.info("dm anchor cleared by topic switch", { messageId: message.messageId });
@@ -3255,7 +3265,8 @@ export class ProxyRuntime {
     }
     if (!task && replyTo) {
       const tombstone = this.taskLinks.findTombstoneByMessageAny(replyTo);
-      if (tombstone) task = await this.restoreTombstone(tombstone);
+      const wantsRestore = /(恢复|重新打开|重开|继续这个任务|接着这个任务)/.test(message.text);
+      if (tombstone && wantsRestore) task = await this.restoreTombstone(tombstone);
     }
     if (explicitTaskId) {
       const explicit = await this.tasks.get(explicitTaskId);
@@ -3608,6 +3619,14 @@ export class ProxyRuntime {
       this.activeMessageIds.delete(dedupKey);
       return;
     }
+    const anchor = ownerId ? this.ownerDmAnchor.get(ownerId) : undefined;
+    const promptMessage =
+      anchor && !message.replyToMessageId
+        ? {
+            ...message,
+            text: `（上一轮私聊锚点，供连续性参考；如果当前话题明显不同则忽略：\n${anchor.text}）\n${message.text}`,
+          }
+        : message;
     if (this.config.context.enabled && this.config.context.storeOwnerDm) {
       this.chatContext.append(
         `${message.platform}:${message.chat.id}`,
@@ -3645,8 +3664,8 @@ export class ProxyRuntime {
         const unlink = this.linkAbort(controller, signal);
         try {
           if (controller.signal.aborted || this.dedup.has(dedupKey, message.chat.id)) return;
-          const style = detectReplyStyle(message, this.replyOptions);
-          const reply = await this.askOpenCode(message, style, controller.signal);
+          const style = detectReplyStyle(promptMessage, this.replyOptions);
+          const reply = await this.askOpenCode(promptMessage, style, controller.signal);
           const finalReply = await this.withPermissionGuidance(message, this.sanitize(reply));
           const ok = await this.safeReply(message, finalReply);
           if (ok) {

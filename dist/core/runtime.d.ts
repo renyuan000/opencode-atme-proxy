@@ -72,6 +72,7 @@ export declare class ProxyRuntime {
     private readonly sentReplies;
     private readonly ownerAccess;
     private readonly ownerTargets;
+    private readonly ownerDmAnchor;
     private readonly documentCache;
     private readonly documentRefs;
     private readonly groupKnowledge;

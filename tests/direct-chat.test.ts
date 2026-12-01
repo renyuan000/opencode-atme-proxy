@@ -579,7 +579,7 @@ test("replying to a deleted task card restores it from the tombstone", async () 
     assert.equal(await anyRuntime.tasks.get(task.id), undefined);
     anyRuntime.analyzeTask = async () => {};
     const handled = await anyRuntime.handleTaskSupplement({
-      ...dm("m-after", "owner", "这个还是有关系，分析一下"),
+      ...dm("m-after", "owner", "恢复这个任务，分析一下"),
       replyToMessageId: "m-card",
     });
     assert.equal(handled, true);
