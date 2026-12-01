@@ -182,6 +182,7 @@ export declare class ProxyRuntime {
     private handleTaskSupplement;
     private handleReplyApprovalSupplement;
     private withPermissionGuidance;
+    private dmGroupContextBlock;
     private handleDirectMessage;
     private recentKey;
     private rememberRecent;
