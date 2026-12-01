@@ -36,6 +36,7 @@ export class OwnerCommandService {
                 "/任务恢复 <taskId> 从归档恢复",
                 "/任务会话 <taskId> 查看任务关联的 session",
                 "/会话 [群名|私聊] 查看当前对话的 session 列表",
+                "/收件箱 查看需要你处理、进行中、最近完成的任务",
                 "/允许 [requestId] 批准 OpenCode 权限请求",
                 "/拒绝 [requestId] 拒绝 OpenCode 权限请求",
                 "/方向 <群名|chatId> <说明> 设置我在该群的研发方向",
@@ -94,6 +95,9 @@ export class OwnerCommandService {
         }
         if (command.command === "sessions") {
             return this.options.listSessions(command.arg);
+        }
+        if (command.command === "inbox") {
+            return (await this.options.sendOwnerInbox()) ? "收件箱已发送。" : "收件箱发送失败。";
         }
         if (command.command === "task_restore") {
             if (!command.arg)

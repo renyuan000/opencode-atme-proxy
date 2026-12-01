@@ -620,6 +620,7 @@ export class ProxyRuntime {
       restoreTask: (arg) => this.restoreTask(arg),
       taskSessions: (arg) => this.taskSessions(arg),
       listSessions: (arg) => this.listSessions(arg),
+      sendOwnerInbox: () => this.sendOwnerInbox(),
       allowPermission: (arg) => this.permissionBridge.reply(arg, "once"),
       denyPermission: (arg) => this.permissionBridge.reply(arg, "reject"),
       setOwnerFocus: (arg, kind) => this.setOwnerFocus(arg, kind),
@@ -2562,6 +2563,84 @@ export class ProxyRuntime {
         return `${record.kind.padEnd(11)} ${record.sessionId}${record.taskId ? ` task=${record.taskId}` : ""}${record.archivedAt ? " [archived]" : ""}\n  ${label}\n  ${record.directory}`;
       }),
     ].join("\n");
+  }
+
+  private async sendOwnerInbox(): Promise<boolean> {
+    const tasks = (await this.tasks.list()).filter((task) => !task.archivedAt);
+    const groups = this.config.platforms.feishu.groups;
+    const groupName = (chatId: string) =>
+      groups.find((group) => group.chatId === chatId)?.name ?? "私聊";
+    const needs = tasks
+      .filter((task) => ["awaiting_approval", "needs_info", "failed", "expired"].includes(task.state))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 5);
+    const active = tasks
+      .filter((task) => ["analyzing", "executing", "verifying", "approved", "awaiting_merge"].includes(task.state))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 5);
+    const recent = tasks
+      .filter((task) => ["done", "rejected", "canceled"].includes(task.state))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 3);
+    const sections: NotificationView["sections"] = [];
+    const taskSection = (
+      task: TaskRecord,
+      titlePrefix: string,
+      actions: NotificationView["sections"][number]["actions"],
+    ) => ({
+      title: `${titlePrefix} · ${task.id}`,
+      meta: task.state,
+      quote: task.title,
+      detail: `群：${groupName(task.chatId)}\n更新：${formatLocalTime(task.updatedAt)}`,
+      ...(task.messageLink ? { link: { label: "查看原消息", url: task.messageLink } } : {}),
+      ...(actions ? { actions } : {}),
+    });
+    if (needs.length > 0) {
+      sections.push({ title: "需要你处理", meta: `${needs.length}` , detail: "待审批 / 需补充 / 失败；优先处理这些。" });
+      for (const task of needs) {
+        const actions = task.state === "awaiting_approval"
+          ? [
+              { label: "重新分析", action: "task_reanalyze", taskId: task.id },
+              { label: "归档", action: "task_archive", taskId: task.id },
+              { label: "删除", action: "task_delete_request", taskId: task.id, type: "danger" as const },
+            ]
+          : [
+              { label: "重新分析", action: "task_reanalyze", taskId: task.id },
+              { label: "归档", action: "task_archive", taskId: task.id },
+              { label: "删除", action: "task_delete_request", taskId: task.id, type: "danger" as const },
+            ];
+        sections.push(taskSection(task, "需要你处理", actions));
+      }
+    }
+    if (active.length > 0) {
+      sections.push({ title: "进行中", meta: `${active.length}`, detail: "分析 / 执行 / 评审中的任务。" });
+      for (const task of active) {
+        sections.push(taskSection(task, "进行中", [
+          { label: "重试", action: "task_retry", taskId: task.id },
+          { label: "取消", action: "task_cancel", taskId: task.id, type: "danger" as const },
+          { label: "归档", action: "task_archive", taskId: task.id },
+        ]));
+      }
+    }
+    if (recent.length > 0) {
+      sections.push({ title: "最近完成", meta: `${recent.length}`, detail: "最近结束的任务。" });
+      for (const task of recent) {
+        sections.push(taskSection(task, "最近完成", [
+          { label: "归档", action: "task_archive", taskId: task.id },
+          { label: "删除", action: "task_delete_request", taskId: task.id, type: "danger" as const },
+        ]));
+      }
+    }
+    if (sections.length === 0) {
+      sections.push({ title: "当前没有需要处理的任务", detail: "有新任务后会出现在这里。" });
+    }
+    const result = await this.sendOwnerNotificationResult({
+      title: "研发助手 · 收件箱",
+      subtitle: `需要处理 ${needs.length} · 进行中 ${active.length} · 最近完成 ${recent.length}`,
+      sections,
+      footer: "只显示最近/最需要处理的任务；完整列表用 /任务。",
+    });
+    return result.ok;
   }
 
   private async taskSessions(arg: string): Promise<string> {
