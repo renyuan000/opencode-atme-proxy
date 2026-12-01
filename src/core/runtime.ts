@@ -3133,11 +3133,6 @@ export class ProxyRuntime {
     if (sent) await this.markProcessed(message);
   }
 
-  private isDmTaskFollowup(message: IncomingMessage): boolean {
-    if (message.chat.kind !== "direct") return false;
-    return /(刚才|刚刚|继续|接着|补充|上面|前面|之前|那个|这个文档|这个任务|这个需求|这条|文档|任务|pcap|抓包|附件)/i.test(message.text);
-  }
-
   private async findActiveDmTask(message: IncomingMessage): Promise<TaskRecord | undefined> {
     const group = this.findGroupMentionedIn(message.text);
     if (group) return this.findActiveTaskForGroup(group.chatId);
@@ -3156,6 +3151,9 @@ export class ProxyRuntime {
     anchor: { text?: string; taskId?: string },
   ): Promise<boolean> {
     if (!anchor.text) return true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error("dm anchor check timed out")), 8_000);
+    timer.unref?.();
     try {
       const completion = await this.llm.complete([
         {
@@ -3175,7 +3173,7 @@ export class ProxyRuntime {
             current: message.text,
           }),
         },
-      ]);
+      ], controller.signal);
       const parsed = parseJsonLoose(completion.text) as Record<string, unknown>;
       return parsed?.related !== false && parsed?.topic_switch !== true;
     } catch (error) {
@@ -3184,6 +3182,8 @@ export class ProxyRuntime {
         error: toErrorMessage(error),
       });
       return true;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
