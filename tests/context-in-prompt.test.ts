@@ -275,7 +275,7 @@ test("reply uses resolved project directory and recent context", async () => {
     assert.match(last, /可信系统上下文/);
     assert.match(last, /不可信数据/);
     assert.match(last, /群术语表/);
-    assert.match(last, /\[待识别\] 开发群/);
+    assert.doesNotMatch(last, /\[待识别\]/);
     assert.match(last, /最近群聊上下文/);
     assert.match(last, /支付灰度/);
     await runtime.stop();

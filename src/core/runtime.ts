@@ -194,6 +194,16 @@ function configuredProjectPaths(config: AppConfig): string[] {
   return [...paths];
 }
 
+function hasGroupIdentity(profile: GroupKnowledge | undefined): boolean {
+  return Boolean(
+    profile &&
+      (profile.product ||
+        profile.features.length > 0 ||
+        profile.ownerDirection ||
+        profile.ownerKeywords.length > 0),
+  );
+}
+
 function isGenericOwnerKeyword(keyword: string, group: AppConfig["platforms"]["feishu"]["groups"][number]): boolean {
   const value = keyword.trim().toLowerCase();
   if (!value) return true;
@@ -753,21 +763,21 @@ export class ProxyRuntime {
           (group) => group.chatId === chatId,
         )?.responsibility;
         const inferred = this.groupKnowledge.get(chatId);
-        return JSON.stringify(
+        const value =
           responsibility ??
-            (inferred
-              ? {
-                  summary: inferred.summary || `[待识别] ${inferred.name}`,
-                  owns: inferred.features,
-                  dependsOn: inferred.dependsOn,
-                  notes: `初始群画像，置信度 ${inferred.confidence}`,
-                }
-              : null),
-        );
+          (inferred && hasGroupIdentity(inferred)
+            ? {
+                summary: inferred.summary || `[待识别] ${inferred.name}`,
+                owns: inferred.features,
+                dependsOn: inferred.dependsOn,
+                notes: `初始群画像，置信度 ${inferred.confidence}`,
+              }
+            : undefined);
+        return value ? JSON.stringify(value) : "";
       },
       groupKnowledgeFor: (chatId) => {
         const profile = this.groupKnowledge.get(chatId);
-        if (!profile) return undefined;
+        if (!profile || !hasGroupIdentity(profile)) return undefined;
         return {
           product: profile.product,
           summary: profile.summary,
@@ -996,7 +1006,7 @@ export class ProxyRuntime {
         const inferred = this.groupKnowledge.get(chatId);
         const responsibility = group?.responsibility
           ? group.responsibility
-          : inferred
+          : inferred && hasGroupIdentity(inferred)
             ? {
                 summary: inferred.summary || `[待识别] ${inferred.name}`,
                 owns: inferred.features,
@@ -1974,7 +1984,15 @@ export class ProxyRuntime {
       allowlisted: true,
     });
     await this.sendToOwner(
-      `机器人已被加入群：${name}\n已自动加入处理白名单；后续启动会自动同步群列表。`,
+      [
+        `机器人已被加入群：${name}`,
+        "已自动加入处理白名单；后续启动会自动同步群列表。",
+        "",
+        `群名候选：${name}`,
+        "如果确认这是项目/产品群，请私聊回复：",
+        `/职责 ${event.chatId} <本群负责什么>`,
+        "不确认不影响基于群上下文分析；不会自动绑定群身份。",
+      ].join("\n"),
     );
     await this.audit.append({
       actor: { system: true },

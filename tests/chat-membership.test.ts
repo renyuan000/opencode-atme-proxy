@@ -89,6 +89,7 @@ test("bot_added auto-allowlists the chat and notifies owner", async () => {
       at: Date.now(),
     });
     assert.ok(adapter.sent.some((text) => text.includes("产品-流分装置")));
+    assert.ok(adapter.sent.some((text) => text.includes("/职责")));
     (runtime as any).config.opencode.keepSessions = true;
     await runtime.ingest(groupMessage("m1"));
     await new Promise((r) => setTimeout(r, 100));
