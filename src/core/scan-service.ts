@@ -5,6 +5,7 @@ import type { IntentService } from "./intent-service.js";
 import type { Logger } from "./logger.js";
 import type { PlatformAdapter } from "./ports.js";
 import { extractDocumentText } from "./document.js";
+import { stripEmbeddedOcr } from "./image-policy.js";
 import { ocrImage } from "./ocr.js";
 import type { RelevanceService } from "./relevance.js";
 import type { TaskService } from "./task-service.js";
@@ -320,6 +321,7 @@ export class ScanService {
       return message;
     }
     const parts: string[] = [];
+    const hasMeaningfulText = this.hasMeaningfulText(message.text);
     for (const file of files.slice(0, 2)) {
       try {
         const resource = await this.options.platform.fetchResource(
@@ -350,7 +352,7 @@ export class ScanService {
           allowNearDuplicate,
           scope: message.chat.id,
         });
-        if (text) {
+        if (text && !hasMeaningfulText) {
           parts.push(`[图片 OCR，仅作文字参考]\n${clip(text, 8000, "图片 OCR")}`);
         }
       } catch (error) {
@@ -465,22 +467,22 @@ export class ScanService {
       await this.options.markProcessed(message);
       return;
     }
-    if (this.hasMedia(message)) {
-      await this.queueMediaApproval(enriched, classification);
-      await this.options.markProcessed(message);
-      return;
-    }
     let handled = false;
     if (
       classification.actionability === "task" &&
       classification.confidence >= this.options.config.filter.minTaskConfidence
     ) {
-      const task = await this.options.taskService.ensureTask(
-        enriched,
-        classification,
-        "group_scan",
-      );
-      if (task) handled = true;
+      if (this.hasMedia(message)) {
+        await this.queueMediaApproval(enriched, classification);
+        handled = true;
+      } else {
+        const task = await this.options.taskService.ensureTask(
+          enriched,
+          classification,
+          "group_scan",
+        );
+        if (task) handled = true;
+      }
     } else if (classification.ownerAttention) {
       handled = await this.sendAttentionNotice(enriched, classification);
     } else {
@@ -607,16 +609,15 @@ export class ScanService {
         await this.options.markProcessed(message);
         continue;
       }
-      if (this.hasMedia(message)) {
-        await this.queueMediaApproval(message, item);
-        await this.options.markProcessed(message);
-        continue;
-      }
       if (
         item.actionability === "task" &&
         item.confidence >= this.options.config.filter.minTaskConfidence
       ) {
-        await this.options.taskService.ensureTask(message, item, "group_scan");
+        if (this.hasMedia(message)) {
+          await this.queueMediaApproval(message, item);
+        } else {
+          await this.options.taskService.ensureTask(message, item, "group_scan");
+        }
       }
       await this.options.markProcessed(message);
     }
@@ -805,6 +806,17 @@ export class ScanService {
     );
   }
 
+  private textWithoutOcr(text: string): string {
+    return stripEmbeddedOcr(text)
+      .replace(/\[图片[^\]]*\]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  private hasMeaningfulText(text: string): boolean {
+    return this.textWithoutOcr(text).length > 0;
+  }
+
   private async queueMediaApproval(
     message: IncomingMessage,
     classification: Classification,
@@ -814,12 +826,7 @@ export class ScanService {
     };
     await this.options.taskService.ensureTask(
       message,
-      {
-        ...classification,
-        actionability: "task",
-        confidence: Math.max(classification.confidence, this.options.config.filter.minTaskConfidence),
-        task: taskHint,
-      },
+      { ...classification, task: taskHint },
       "group_scan",
       { autoAnalyze: false },
     );

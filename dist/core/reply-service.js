@@ -478,7 +478,7 @@ export class ReplyService {
             : "";
         const wantsOwnerOverview = message.chat.kind === "direct" &&
             message.sender.id === this.options.ownerOpenId() &&
-            /(群|任务|待办|审批|上下文|之前|刚才|这个文档|那个文档|流分|资产测绘)/.test(message.text);
+            /(群|任务|待办|审批|上下文|之前|刚才|这个文档|那个文档)/.test(message.text);
         const ownerContext = wantsOwnerOverview
             ? (await this.options.ownerOverview?.(message) ?? "")
             : "";

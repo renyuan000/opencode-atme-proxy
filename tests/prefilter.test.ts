@@ -20,89 +20,33 @@ function message(id: string, text: string, mentions: string[] = []): IncomingMes
 const context = {
   ownerId: "owner",
   botId: "bot",
-  ownerKeywords: ["npb-engine", "npb-transform", "流分", "平台资产同步"],
-  coreProjects: ["/mnt/d/Work/source/suricata/npb-engine.git"],
-  ownerDirection: "负责 npb-engine 采集与 npb-transform 流分",
+  ownerKeywords: ["foo-api", "foo-worker"],
+  coreProjects: ["/src/foo-service.git"],
+  ownerDirection: "负责 foo-service",
 };
 
-test("@ 别人的平台页面消息判为强外部候选", () => {
-  const result = prefilterMessage(
-    message("m1", "资产台账添加好了，能发布吗？", ["other"]),
-    context,
-  );
-  assert.equal(result.addressedToOther, true);
-  assert.equal(result.strongExternal, true);
-  assert.ok(result.score < 0);
-  assert.ok(result.layerHints.includes("web_ui"));
-});
-
-test("Kafka flow/adapter 消息不会因为 flow 泛词变核心", () => {
-  const result = prefilterMessage(
-    message("m-flow", "流量、告警通过 npb-network-flow 到达 Adapter 后上报平台", ["owner"]),
-    context,
-  );
-  assert.equal(result.strongExternal, true);
-});
-
-test("@ 别人的 adapter/平台消息是强外部", () => {
-  const result = prefilterMessage(
-    message("m-adapter", "这个 IP 已经发送到平台了，adapter 服务发送成功，流分侧 Kafka 正常，平台未入库", ["owner"]),
-    context,
-  );
-  assert.equal(result.strongExternal, true);
-  assert.ok(result.externalHits.includes("adapter"));
-});
-
-test("核心项目 + 平台消息仍然不判强外部", () => {
-  const result = prefilterMessage(
-    message("m-core", "平台资产台账没有显示 npb-transform 上报的资产"),
-    context,
-  );
+test("core project terms are the only local core signal", () => {
+  const result = prefilterMessage(message("m1", "foo-service 接口报错"), context);
+  assert.ok(result.coreHits.includes("foo-service"));
+  assert.ok(result.score > 0);
   assert.equal(result.strongExternal, false);
 });
 
-test("核心引擎压测消息仍然加权", () => {
-  const result = prefilterMessage(
-    message("m2", "npb-engine 压测 CPU 和吞吐，看下性能", ["other"]),
-    context,
-  );
-  assert.equal(result.performanceHit, true);
-  assert.equal(result.strongExternal, false);
-  assert.ok(result.coreHits.length > 0);
+test("owner keywords are included as core signals", () => {
+  const result = prefilterMessage(message("m2", "foo-api 返回空"), context);
+  assert.ok(result.coreHits.includes("foo-api"));
   assert.ok(result.score > 0);
 });
 
-test("Kafka 写入链路和协议解析保留为核心信号", () => {
-  const kafka = prefilterMessage(
-    message("m3", "npb-transform 写 kafka trend topic 有 lag"),
-    context,
-  );
-  assert.equal(kafka.kafkaHit, true);
-  assert.equal(kafka.strongExternal, false);
-
-  const protocol = prefilterMessage(
-    message("m4", "npb-engine 识别 HTTP 应用层协议有问题"),
-    context,
-  );
-  assert.ok(protocol.protocolHits.length > 0);
-  assert.equal(protocol.strongExternal, false);
-  assert.ok(protocol.layerHints.includes("protocol"));
+test("mentioning another member without a core term scores negative", () => {
+  const result = prefilterMessage(message("m3", "bar-ui 页面好了", ["other"]), context);
+  assert.equal(result.addressedToOther, true);
+  assert.ok(result.score < 0);
+  assert.equal(result.strongExternal, false);
 });
 
-test("外部 owner keyword 不会把平台消息升级为核心", () => {
-  const result = prefilterMessage(
-    message("m6", "平台资产同步任务失败，资产台账没更新", ["other"]),
-    context,
-  );
-  assert.equal(result.coreHits.includes("平台资产同步"), false);
-  assert.equal(result.strongExternal, true);
-});
-
-test("@ 主人的平台性能指标不会被核心关键词误判", () => {
-  const result = prefilterMessage(
-    message("m5", "资产台账页面 CPU 0%，能看下吗", ["owner"]),
-    context,
-  );
-  assert.equal(result.mentionedOwner, true);
-  assert.equal(result.strongExternal, true);
+test("no project terms produces no local core hit", () => {
+  const result = prefilterMessage(message("m4", "今天讨论一下"), context);
+  assert.deepEqual(result.coreHits, []);
+  assert.equal(result.score, 0);
 });

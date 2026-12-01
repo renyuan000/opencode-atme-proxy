@@ -127,7 +127,7 @@ function isGenericOwnerKeyword(keyword, group) {
         .toLowerCase();
     if (names.includes(value))
         return true;
-    return /^(流分|产品|群|任务|项目|系统|平台|台账|前端|service|adapter)$/.test(value);
+    return /^(产品|群|任务|项目|系统|平台|前端|service|adapter)$/.test(value);
 }
 function withProjectReadPaths(base, paths) {
     const unique = [...new Set(paths.filter(Boolean))];
@@ -553,7 +553,7 @@ export class ProxyRuntime {
                 return JSON.stringify(responsibility ??
                     (inferred
                         ? {
-                            summary: `[推断] ${inferred.product}`,
+                            summary: inferred.summary || `[待识别] ${inferred.name}`,
                             owns: inferred.features,
                             dependsOn: inferred.dependsOn,
                             notes: `初始群画像，置信度 ${inferred.confidence}`,
@@ -783,7 +783,7 @@ export class ProxyRuntime {
                     ? group.responsibility
                     : inferred
                         ? {
-                            summary: `[推断] ${inferred.product}`,
+                            summary: inferred.summary || `[待识别] ${inferred.name}`,
                             owns: inferred.features,
                             dependsOn: inferred.dependsOn,
                             excludes: [],
@@ -922,18 +922,14 @@ export class ProxyRuntime {
                 ...(project?.secondary ?? []),
             ].map((value) => value.split("/").filter(Boolean).pop() ?? value);
             const name = group.name ?? group.chatId;
-            const product = name.replace(/^产品[-—]/, "").trim() || name;
-            const known = inferFeatures(product);
+            const product = existing?.product ?? "";
             const explicit = group.responsibility;
             const features = explicit?.owns?.length
                 ? explicit.owns
-                : [...new Set([...(existing?.features ?? []), ...known])];
+                : (existing?.features ?? []);
             const dependencies = explicit?.dependsOn?.length ? explicit.dependsOn : dependsOn;
-            const terms = {
-                ...inferTerms(product),
-                ...(existing?.terms ?? {}),
-            };
-            const summary = explicit?.summary || existing?.summary || `[推断] ${product}`;
+            const terms = { ...(existing?.terms ?? {}) };
+            const summary = explicit?.summary || existing?.summary || `[待识别] ${name}`;
             const excludes = explicit?.excludes ?? existing?.excludes ?? [];
             const ownerDirection = group.ownerFocus?.summary || existing?.ownerDirection || "";
             const ownerKeywords = (group.ownerFocus?.keywords ?? []).length > 0
@@ -962,7 +958,7 @@ export class ProxyRuntime {
                 ownerKeywords,
                 sessionEpoch: (existing?.sessionEpoch ?? 1) + (semanticChanged ? 1 : 0),
                 source: explicit ? "owner" : "inferred",
-                confidence: explicit ? 1 : known.length > 0 ? 0.6 : 0.3,
+                confidence: explicit ? 1 : features.length > 0 ? 0.6 : 0.3,
                 updatedAt: Date.now(),
             };
             if (!existing ||
@@ -2403,7 +2399,7 @@ export class ProxyRuntime {
         }
         const group = this.findGroupMentionedIn(message.text);
         if (!group)
-            return "请说明群名，例如：去产品-流分装置群里找东海忠关于 Kafka 的消息。";
+            return "请说明群名，例如：去项目群里找某条消息。";
         const keyword = /kafka/i.test(message.text)
             ? "kafka"
             : message.text.includes("东海忠")
@@ -2541,7 +2537,7 @@ export class ProxyRuntime {
         if (!intent || intent.confidence < 0.5)
             return undefined;
         if ((intent.action === "reanalyze" || intent.action === "archive") && !intent.group) {
-            return "请说明要处理哪个群，例如：把产品-流分装置的 needs_info 任务重新分析一下。";
+            return "请说明要处理哪个群，例如：把项目群的 needs_info 任务重新分析一下。";
         }
         const parts = [
             intent.group ?? "",
@@ -3712,7 +3708,7 @@ export class ProxyRuntime {
                     ? this.config.platforms.feishu.groups.find((item) => item.chatId === ownerTarget.chatId)
                     : undefined);
         if (!group) {
-            await this.safeReply(message, "请说明要下载哪个群的文件，例如：资产测绘群里的文件下载到 docs/asd");
+            await this.safeReply(message, "请说明要下载哪个群的文件，例如：把项目群里的文件下载到 docs");
             await this.markProcessed(message);
             return true;
         }
@@ -4848,7 +4844,7 @@ export class ProxyRuntime {
                     "你是群聊记录员。只维护摘要，不回答问题、不执行操作。",
                     "只记录与本群职责、owner_direction、own_projects 相关的内容；其他领域不要写入摘要或 topics。",
                     "旧摘要里如果包含与本群职责无关的内容，直接删除，不要保留。",
-                    `本群职责：${group?.responsibility?.summary ?? profile?.summary ?? profile?.product ?? "（未配置）"}`,
+                    `本群职责：${group?.responsibility?.summary ?? profile?.summary ?? "（待识别）"}`,
                     "保留：已确认决策、被否决方案及原因、当前假设、未解决问题、关键表名/接口/字段、附件名称与来源。",
                     `owner_direction：${focus?.summary || profile?.ownerDirection || "（未配置）"}`,
                     `own_projects：${ownProjects.join("、") || "（未配置）"}`,
@@ -5175,33 +5171,5 @@ function stringArray(value) {
     return Array.isArray(value)
         ? value.filter((item) => typeof item === "string")
         : [];
-}
-function inferFeatures(product) {
-    if (/资产测绘/.test(product)) {
-        return ["资产管理", "探测任务", "资产发现", "指纹", "弱口令", "漏洞", "POC"];
-    }
-    if (/流分/.test(product)) {
-        return ["协议解析", "会话缓存", "流分变换", "网络访问行为", "Kafka", "KD-ZMQ"];
-    }
-    return [];
-}
-function inferTerms(product) {
-    if (/资产测绘/.test(product)) {
-        return {
-            资产测绘: "本群产品，围绕资产发现、识别与风险管理，不是通用地图测绘",
-            指纹: "资产指纹识别（协议/组件/版本），不是浏览器 fingerprint",
-            探测任务: "资产测绘发起的扫描/探测作业，不是通用定时任务",
-            引擎: "npb-engine，负责流量采集与协议解析",
-            流分: "npb-transform 流分装置，不是资产测绘模块",
-        };
-    }
-    if (/流分/.test(product)) {
-        return {
-            流分: "npb-transform 流分装置，负责流变换与分发",
-            引擎: "npb-engine，负责流量采集与协议解析",
-            资产测绘: "另一个产品群，不要把资产测绘需求混入本群",
-        };
-    }
-    return {};
 }
 //# sourceMappingURL=runtime.js.map

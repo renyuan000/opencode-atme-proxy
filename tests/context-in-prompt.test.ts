@@ -36,7 +36,7 @@ function config(stateDir: string): LoadedConfig {
         maxClaimAttemptsPer10Min: 5,
       },
           approvers: [{ openId: "me" }],
-          groups: [{ chatId: "chat", name: "产品-资产测绘", enabled: true }],
+          groups: [{ chatId: "chat", name: "开发群", enabled: true }],
           receiveAllGroupMessages: false,
           rateLimit: { sendPerSecond: 1000, burst: 1000 },
         },
@@ -275,7 +275,7 @@ test("reply uses resolved project directory and recent context", async () => {
     assert.match(last, /可信系统上下文/);
     assert.match(last, /不可信数据/);
     assert.match(last, /群术语表/);
-    assert.match(last, /指纹 = 资产指纹识别/);
+    assert.match(last, /\[待识别\] 开发群/);
     assert.match(last, /最近群聊上下文/);
     assert.match(last, /支付灰度/);
     await runtime.stop();
