@@ -176,6 +176,7 @@ export declare class ProxyRuntime {
     private notifyBlockedDirect;
     private isDmTaskFollowup;
     private findActiveDmTask;
+    private shouldContinueDmAnchor;
     private findActiveTaskForGroup;
     private asksForAnalysis;
     private handleTaskSupplement;

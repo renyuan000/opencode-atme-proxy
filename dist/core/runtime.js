@@ -2769,38 +2769,52 @@ export class ProxyRuntime {
         return /(刚才|刚刚|继续|接着|补充|上面|前面|之前|那个|这个文档|这个任务|这个需求|这条|文档|任务|pcap|抓包|附件)/i.test(message.text);
     }
     async findActiveDmTask(message) {
-        const notifications = this.taskLinks.recentNotifications(10);
-        const cutoff = Date.now() - 24 * 3600_000;
         const group = this.findGroupMentionedIn(message.text);
-        const candidates = [];
-        for (const notification of notifications) {
-            if (notification.createdAt < cutoff)
-                continue;
-            if (group && notification.chatId !== group.chatId)
-                continue;
-            const task = await this.tasks.get(notification.taskId);
-            if (!task || task.archivedAt)
-                continue;
-            if (task.state === "needs_info" && task.source === "group_scan" && !task.lastAnalyzedAt)
-                continue;
-            if (!["candidate", "needs_info", "awaiting_approval", "failed", "expired"].includes(task.state))
-                continue;
-            candidates.push(task);
-        }
-        if (candidates.length > 0) {
-            if (!group && new Set(candidates.map((task) => task.chatId)).size > 1)
-                return undefined;
-            return candidates[0];
-        }
+        if (group)
+            return this.findActiveTaskForGroup(group.chatId);
         const ownerId = this.ownerOpenId();
         const anchor = ownerId ? this.ownerTargets.get(ownerId) : undefined;
-        if (anchor?.taskId) {
-            const task = await this.tasks.get(anchor.taskId);
-            if (task && !task.archivedAt && ["candidate", "needs_info", "awaiting_approval", "failed", "expired"].includes(task.state)) {
-                return task;
-            }
+        if (!anchor?.taskId)
+            return undefined;
+        const task = await this.tasks.get(anchor.taskId);
+        if (task && !task.archivedAt && ["candidate", "needs_info", "awaiting_approval", "failed", "expired"].includes(task.state)) {
+            return task;
         }
-        return group ? this.findActiveTaskForGroup(group.chatId) : undefined;
+        return undefined;
+    }
+    async shouldContinueDmAnchor(message, anchor) {
+        if (!anchor.text)
+            return true;
+        try {
+            const completion = await this.llm.complete([
+                {
+                    role: "system",
+                    content: [
+                        "判断 owner 私聊的新消息是否延续上一轮上下文。",
+                        "如果还是同一件事、同一任务、同一群/项目，或是在补充上一条，返回 related=true。",
+                        "如果明确换了话题、换了群/项目，或只是新的独立请求，返回 related=false, topic_switch=true。",
+                        "不确定时倾向 related=true。",
+                        '只输出严格 JSON：{"related":true|false,"topic_switch":true|false,"reason":"..."}',
+                    ].join("\n"),
+                },
+                {
+                    role: "user",
+                    content: JSON.stringify({
+                        previous: anchor.text,
+                        current: message.text,
+                    }),
+                },
+            ]);
+            const parsed = parseJsonLoose(completion.text);
+            return parsed?.related !== false && parsed?.topic_switch !== true;
+        }
+        catch (error) {
+            this.logger.warn("dm anchor relation check failed; defaulting to continue", {
+                messageId: message.messageId,
+                error: toErrorMessage(error),
+            });
+            return true;
+        }
     }
     async findActiveTaskForGroup(chatId) {
         const tasks = await this.tasks.list();
@@ -2826,10 +2840,18 @@ export class ProxyRuntime {
             return false;
         }
         const replyTo = message.replyToMessageId;
-        const activeTask = !replyTo && this.isDmTaskFollowup(message)
-            ? await this.findActiveDmTask(message)
-            : undefined;
-        if (!replyTo && !activeTask)
+        const explicitGroup = this.findGroupMentionedIn(message.text);
+        const explicitTaskId = this.taskIdsFrom(message.text)[0];
+        let activeTask = !replyTo ? await this.findActiveDmTask(message) : undefined;
+        if (!replyTo && !explicitGroup && !explicitTaskId && activeTask) {
+            const ownerId = this.ownerOpenId();
+            const anchor = ownerId ? this.ownerTargets.get(ownerId) : undefined;
+            if (anchor && !(await this.shouldContinueDmAnchor(message, anchor))) {
+                activeTask = undefined;
+                this.logger.info("dm anchor cleared by topic switch", { messageId: message.messageId });
+            }
+        }
+        if (!replyTo && !activeTask && !explicitGroup && !explicitTaskId)
             return false;
         const tasks = await this.tasks.list();
         const linkedTaskId = replyTo ? this.taskLinks.findByMessageAny(replyTo) : undefined;
@@ -2863,8 +2885,6 @@ export class ProxyRuntime {
             if (tombstone)
                 task = await this.restoreTombstone(tombstone);
         }
-        const explicitGroup = this.findGroupMentionedIn(message.text);
-        const explicitTaskId = this.taskIdsFrom(message.text)[0];
         if (explicitTaskId) {
             const explicit = await this.tasks.get(explicitTaskId);
             if (explicit && !explicit.archivedAt)
