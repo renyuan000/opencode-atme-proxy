@@ -70,6 +70,7 @@ const WEB_FETCH_PERMISSION = [
     { permission: "external_directory", pattern: "*", action: "deny" },
 ];
 const EXECUTION_PERMISSION = [
+    { permission: "bash", pattern: "*", action: "allow" },
     { permission: "webfetch", pattern: "*", action: "deny" },
     { permission: "websearch", pattern: "*", action: "deny" },
     { permission: "external_directory", pattern: "*", action: "deny" },

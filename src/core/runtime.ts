@@ -147,6 +147,7 @@ const WEB_FETCH_PERMISSION: typeof READ_ONLY_PERMISSION = [
 ];
 
 const EXECUTION_PERMISSION: typeof READ_ONLY_PERMISSION = [
+  { permission: "bash", pattern: "*", action: "allow" },
   { permission: "webfetch", pattern: "*", action: "deny" },
   { permission: "websearch", pattern: "*", action: "deny" },
   { permission: "external_directory", pattern: "*", action: "deny" },
