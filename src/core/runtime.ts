@@ -2615,8 +2615,9 @@ export class ProxyRuntime {
         "请检查 OpenCode session，确认继续或取消。",
       ].join("\n");
       if (task) {
+        const labels = await this.describeTask(task);
         const rendered = this.options.platform.renderNotification?.({
-          title: `任务运行停滞 · ${task.chatName?.trim() || "群"}`,
+          title: `任务运行停滞 · ${labels.chatLabel}`,
           headerMeta: { right: task.state },
           sections: [
             {
@@ -2630,6 +2631,7 @@ export class ProxyRuntime {
           ],
           footer: `任务ID：${task.id}`,
           actions: [
+            { label: "重试执行", action: "task_retry", taskId: task.id },
             { label: "取消任务", action: "task_cancel", taskId: task.id, type: "danger" },
             { label: "归档/不再提醒", action: "task_archive", taskId: task.id },
             { label: "删除", action: "task_delete_request", taskId: task.id, type: "danger" },
@@ -4606,6 +4608,7 @@ export class ProxyRuntime {
       action.action === "task_delete_request" ||
       action.action === "task_delete_confirm" ||
       action.action === "task_delete_cancel" ||
+      action.action === "task_retry" ||
       action.action === "task_cancel"
     ) {
       return this.onTaskNoticeAction(action);
@@ -4772,6 +4775,20 @@ export class ProxyRuntime {
     if (action.action === "task_cancel") {
       const result = await this.cancelTasks(task.id);
       return { ok: true, toast: result };
+    }
+    if (action.action === "task_retry") {
+      const analysis = await this.latestAnalysis(task.id);
+      if (!analysis) return { ok: false, toast: "没有可重试的分析结果" };
+      await this.cancelTasks(task.id);
+      const latest = (await this.tasks.get(task.id)) ?? task;
+      latest.state = "approved";
+      latest.updatedAt = Date.now();
+      latest.archivedAt = undefined;
+      await this.tasks.save(latest);
+      this.track(this.executionService.executeTask(latest, analysis.planHash)).catch((error) => {
+        this.logger.error("task retry execution failed", { taskId: task.id, error: toErrorMessage(error) });
+      });
+      return { ok: true, toast: "已取消旧执行并重新开始" };
     }
     const cardView = action.messageId
       ? this.notificationService.getNotificationView(action.messageId)
