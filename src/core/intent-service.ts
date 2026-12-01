@@ -96,6 +96,41 @@ export class IntentService {
     };
   }
 
+  async decideSupplementGroupReply(
+    message: IncomingMessage,
+    taskTitle: string,
+  ): Promise<{ reply: boolean; text?: string; reason: string }> {
+    try {
+      const completion = await this.options.llm.complete([
+        {
+          role: "system",
+          content: [
+            "owner 刚在群里补充了一个任务。判断是否需要机器人在群里再追加一条简短回复。",
+            "需要：补充改变了结论、需要原 @ 成员看到、需要明确确认或纠正。",
+            "不需要：只是内部记录、信息已足够、再回复只会刷屏。",
+            "不确定时选择不需要。",
+            '只输出严格 JSON：{"reply":true|false,"text":"需要时给群的简短回复","reason":"..."}',
+          ].join("\n"),
+        },
+        {
+          role: "user",
+          content: JSON.stringify({ task: taskTitle, message: message.text }),
+        },
+      ]);
+      const parsed = parseJsonLoose(completion.text) as Record<string, unknown>;
+      if (parsed?.reply === true && typeof parsed.text === "string" && parsed.text.trim()) {
+        return { reply: true, text: parsed.text.trim(), reason: String(parsed.reason ?? "") };
+      }
+      return { reply: false, reason: String(parsed?.reason ?? "model declined") };
+    } catch (error) {
+      this.options.logger.warn("supplement group reply decision failed; staying silent", {
+        messageId: message.messageId,
+        error: toErrorMessage(error),
+      });
+      return { reply: false, reason: "decision failed" };
+    }
+  }
+
   async decideBotIntent(message: IncomingMessage, signal: AbortSignal): Promise<BotIntent> {
     const config = this.options.config;
     if (!config.botReply.enabled) {

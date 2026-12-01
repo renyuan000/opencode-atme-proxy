@@ -23,5 +23,10 @@ export declare class IntentService {
     constructor(options: IntentServiceOptions);
     classifyOne(message: IncomingMessage, signal: AbortSignal): Promise<Classification | undefined>;
     classifyOwnerInstruction(message: IncomingMessage, signal: AbortSignal): Promise<OwnerInstructionDecision>;
+    decideSupplementGroupReply(message: IncomingMessage, taskTitle: string): Promise<{
+        reply: boolean;
+        text?: string;
+        reason: string;
+    }>;
     decideBotIntent(message: IncomingMessage, signal: AbortSignal): Promise<BotIntent>;
 }

@@ -3386,8 +3386,20 @@ export class ProxyRuntime {
       message.replyToMessageId ?? task.candidateMessageId ?? task.approvalMessageId;
     if (replyText) {
       if (message.chat.kind === "group") {
-        // Owner group replies must not create a visible bot reply in the group.
+        // Owner group replies are recorded privately; a group reply is optional.
         await this.sendToOwner(replyText, message.messageId);
+        const decision = await this.intentService.decideSupplementGroupReply(message, task.title);
+        if (decision.reply && decision.text) {
+          const mentions = new Map<string, { id: string; name?: string }>();
+          for (const mention of message.mentions) {
+            if (mention.id) mentions.set(mention.id, { id: mention.id, ...(mention.displayName ? { name: mention.displayName } : {}) });
+          }
+          const ownerId = this.ownerOpenId();
+          if (ownerId) mentions.set(ownerId, { id: ownerId });
+          const botId = this.config.platforms.feishu.botOpenId;
+          if (botId) mentions.delete(botId);
+          await this.safeReply(message, decision.text, [...mentions.values()]);
+        }
       } else {
         const sent = await this.sendOwnerReplyResult(message, replyText, replyTarget);
         if (sent.messageId) {
@@ -5625,15 +5637,20 @@ export class ProxyRuntime {
     return this.replyService.draft(message, style, signal, depth);
   }
 
-  private safeReply(message: IncomingMessage, text: string): Promise<boolean> {
-    return this.notificationService.safeReply(message, text);
+  private safeReply(
+    message: IncomingMessage,
+    text: string,
+    mentions?: Array<{ id: string; name?: string }>,
+  ): Promise<boolean> {
+    return this.notificationService.safeReply(message, text, mentions);
   }
 
   private safeReplyResult(
     message: IncomingMessage,
     text: string,
+    mentions?: Array<{ id: string; name?: string }>,
   ): ReturnType<NotificationService["safeReplyResult"]> {
-    return this.notificationService.safeReplyResult(message, text);
+    return this.notificationService.safeReplyResult(message, text, mentions);
   }
 
   private sendToApprover(text: string): Promise<boolean> {

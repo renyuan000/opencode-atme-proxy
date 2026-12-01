@@ -44,8 +44,14 @@ export declare class NotificationService {
         messageId?: string;
     }>;
     sendToApprover(text: string): Promise<boolean>;
-    safeReply(message: IncomingMessage, text: string): Promise<boolean>;
-    safeReplyResult(message: IncomingMessage, text: string): Promise<{
+    safeReply(message: IncomingMessage, text: string, mentions?: Array<{
+        id: string;
+        name?: string;
+    }>): Promise<boolean>;
+    safeReplyResult(message: IncomingMessage, text: string, mentions?: Array<{
+        id: string;
+        name?: string;
+    }>): Promise<{
         ok: boolean;
         messageId?: string;
     }>;

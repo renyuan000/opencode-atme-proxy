@@ -176,15 +176,21 @@ export class NotificationService {
     return this.sendToOwner(text);
   }
 
-  async safeReply(message: IncomingMessage, text: string): Promise<boolean> {
-    return (await this.safeReplyResult(message, text)).ok;
+  async safeReply(
+    message: IncomingMessage,
+    text: string,
+    mentions?: Array<{ id: string; name?: string }>,
+  ): Promise<boolean> {
+    return (await this.safeReplyResult(message, text, mentions)).ok;
   }
 
   async safeReplyResult(
     message: IncomingMessage,
     text: string,
+    mentions?: Array<{ id: string; name?: string }>,
   ): Promise<{ ok: boolean; messageId?: string }> {
-    const key = `reply:${message.platform}:${message.messageId}:${sha256(text).slice(0, 12)}`;
+    const mentionKey = mentions?.map((item) => item.id).join(",") ?? "";
+    const key = `reply:${message.platform}:${message.messageId}:${sha256(`${text}:${mentionKey}`).slice(0, 12)}`;
     if (this.options.outbound.has(key, message.chat.id)) {
       this.options.logger.info("skip duplicate reply", {
         messageId: message.messageId,
@@ -195,7 +201,7 @@ export class NotificationService {
       await this.options.sendLimiter.take();
       const result = await this.options.platform.reply(
         { chatId: message.chat.id, messageId: message.messageId },
-        { kind: "text", text, uuid: stableUuid(key) },
+        { kind: "text", text, ...(mentions?.length ? { mentions } : {}), uuid: stableUuid(key) },
       );
       this.options.outbound.add(key, message.chat.id);
       await this.options.outbound.flush();
