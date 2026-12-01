@@ -2964,6 +2964,27 @@ export class ProxyRuntime {
         }
         if (!task)
             return false;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(new Error("owner instruction timed out")), 8_000);
+        timer.unref?.();
+        let instruction;
+        try {
+            instruction = await this.intentService.classifyOwnerInstruction(message, controller.signal);
+        }
+        finally {
+            clearTimeout(timer);
+        }
+        if (instruction.action === "hold") {
+            const result = await this.cancelTasks(task.id);
+            await this.markProcessed(message);
+            await this.sendToOwner([result, `已忽略：${task.title}`, `任务ID：${task.id}`].join("\n"), message.messageId);
+            this.logger.info("owner hold cancels task", {
+                taskId: task.id,
+                messageId: message.messageId,
+                reason: instruction.reason,
+            });
+            return true;
+        }
         let supplement = message;
         if (replyTo) {
             try {
