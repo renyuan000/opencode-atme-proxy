@@ -51,16 +51,22 @@ export class OpenCodeLlmClient implements LlmClient {
     const onAbort = (): void => controller.abort(signal?.reason);
     signal?.addEventListener("abort", onAbort, { once: true });
     try {
-      const text = await this.options.bridge.prompt(sessionId, {
+      const input = {
         directory: this.options.directory,
         title,
         text: system ? `${system}\n\n${user}` : user,
         signal: controller.signal,
-      });
+      };
+      const result = this.options.bridge.promptWithUsage
+        ? await this.options.bridge.promptWithUsage(sessionId, input)
+        : {
+            text: await this.options.bridge.prompt(sessionId, input),
+            usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+          };
       return {
-        text,
+        text: result.text,
         model: modelLabel,
-        usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+        usage: result.usage,
       };
     } catch (error) {
       const wrapped = new Error(`filter ${modelLabel}: ${toErrorMessage(error)}`);

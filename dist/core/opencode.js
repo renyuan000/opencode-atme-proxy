@@ -94,6 +94,44 @@ export class HttpOpenCodeBridge {
             throw new Error("OpenCode returned no text");
         return text;
     }
+    async promptWithUsage(sessionId, input) {
+        const result = await this.client.session.prompt({
+            sessionID: sessionId,
+            directory: input.directory,
+            ...(input.agent ? { agent: input.agent } : {}),
+            ...(input.model
+                ? { model: { providerID: input.model.providerID, modelID: input.model.modelID } }
+                : {}),
+            parts: [
+                { type: "text", text: input.text },
+                ...(input.attachments ?? []).map((attachment) => ({
+                    type: "file",
+                    mime: attachment.mime,
+                    url: attachment.url,
+                    ...(attachment.filename ? { filename: attachment.filename } : {}),
+                })),
+            ],
+        }, input.signal ? { signal: input.signal } : undefined);
+        if (result.error || !result.data) {
+            throw new Error(`prompt failed: ${formatError(result.error)}`);
+        }
+        const text = (result.data.parts ?? [])
+            .filter((part) => part.type === "text")
+            .map((part) => part.text)
+            .join("\n")
+            .trim();
+        if (!text)
+            throw new Error("OpenCode returned no text");
+        const usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+        for (const part of result.data.parts ?? []) {
+            if (part.type !== "step-finish")
+                continue;
+            usage.promptTokens += part.tokens.input;
+            usage.completionTokens += part.tokens.output;
+            usage.totalTokens += part.tokens.total ?? part.tokens.input + part.tokens.output + part.tokens.reasoning;
+        }
+        return { text, usage };
+    }
     async getSession(sessionId, directory) {
         const result = await this.client.session.get({
             sessionID: sessionId,
@@ -196,6 +234,43 @@ export class InjectedOpenCodeBridge {
         if (!text)
             throw new Error("OpenCode returned no text");
         return text;
+    }
+    async promptWithUsage(sessionId, input) {
+        const result = await this.client.session.prompt({
+            sessionID: sessionId,
+            directory: input.directory,
+            ...(input.model
+                ? { model: { providerID: input.model.providerID, modelID: input.model.modelID } }
+                : {}),
+            parts: [
+                { type: "text", text: input.text },
+                ...(input.attachments ?? []).map((attachment) => ({
+                    type: "file",
+                    mime: attachment.mime,
+                    url: attachment.url,
+                    ...(attachment.filename ? { filename: attachment.filename } : {}),
+                })),
+            ],
+        }, input.signal ? { signal: input.signal } : undefined);
+        if (result.error || !result.data) {
+            throw new Error(`prompt failed: ${formatError(result.error)}`);
+        }
+        const text = (result.data.parts ?? [])
+            .filter((part) => part.type === "text")
+            .map((part) => part.text)
+            .join("\n")
+            .trim();
+        if (!text)
+            throw new Error("OpenCode returned no text");
+        const usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+        for (const part of result.data.parts ?? []) {
+            if (part.type !== "step-finish")
+                continue;
+            usage.promptTokens += part.tokens.input;
+            usage.completionTokens += part.tokens.output;
+            usage.totalTokens += part.tokens.total ?? part.tokens.input + part.tokens.output + part.tokens.reasoning;
+        }
+        return { text, usage };
     }
     async getSession(sessionId, directory) {
         const result = await this.client.session.get({
