@@ -153,6 +153,9 @@ export class ReplyService {
       if (classification.actionability === "noise") {
         return { reply: false, reason: "noise" };
       }
+      if (classification.actionability === "fyi") {
+        return { reply: false, reason: "fyi" };
+      }
       return { reply: true, reason: "classified" };
     }
     const replyTarget = this.replyTarget(message);

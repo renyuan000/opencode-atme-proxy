@@ -385,6 +385,30 @@ test("late same-sender followups are collectable for mention grouping", async ()
   }
 });
 
+test("fyi mention does not create a reply approval", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-appr-"));
+  try {
+    const adapter = new Fake();
+    const bridge = new Bridge();
+    const runtime = new ProxyRuntime({ platform: adapter, bridge, loaded: cfg(dir, false, true) });
+    (runtime as any).relevance = {
+      classify: async (messages: IncomingMessage[]) => ({
+        items: messages.map((message) => ({ messageId: message.messageId, relevant: true, actionability: "fyi", reason: "status update", confidence: 0.82, keywordHit: true })),
+        stats: { messages: messages.length, batches: 1, promptTokens: 0, completionTokens: 0, totalTokens: 0, durationMs: 0, model: "t", failures: 0, failedMessageIds: [] },
+      }),
+    };
+    await runtime.start();
+    await runtime.ingest(mention("m-fyi", "[图片] 设备主机指纹和端口服务指纹分成两个 topic"));
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(adapter.sent.length, 0);
+    assert.equal(adapter.replies.length, 0);
+    assert.equal(bridge.prompts, 0);
+    await runtime.stop();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("stale plan hash is rejected", async () => {
   const dir = await mkdtemp(join(tmpdir(), "atme-appr-"));
   try {
