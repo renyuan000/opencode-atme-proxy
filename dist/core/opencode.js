@@ -141,6 +141,11 @@ export class HttpOpenCodeBridge {
         if (result.error)
             throw new Error(`updatePermission failed: ${formatError(result.error)}`);
     }
+    async switchAgent(sessionId, agent) {
+        const result = await this.client.v2.session.switchAgent({ sessionID: sessionId, agent });
+        if (result.error)
+            throw new Error(`switchAgent failed: ${formatError(result.error)}`);
+    }
     async switchModel(sessionId, model) {
         const result = await this.client.v2.session.switchModel({
             sessionID: sessionId,
@@ -297,6 +302,11 @@ export class InjectedOpenCodeBridge {
         });
         if (result.error)
             throw new Error(`updatePermission failed: ${formatError(result.error)}`);
+    }
+    async switchAgent(sessionId, agent) {
+        const result = await this.client.v2.session.switchAgent({ sessionID: sessionId, agent });
+        if (result.error)
+            throw new Error(`switchAgent failed: ${formatError(result.error)}`);
     }
     async switchModel(sessionId, model) {
         const result = await this.client.v2.session.switchModel({

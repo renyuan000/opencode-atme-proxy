@@ -49,6 +49,7 @@ export interface OpenCodeBridge {
   createSession(input: SessionCreateInput): Promise<string>;
   prompt(sessionId: string, input: SessionPromptInput): Promise<string>;
   switchModel?(sessionId: string, model: { providerID: string; modelID: string }): Promise<void>;
+  switchAgent?(sessionId: string, agent: string): Promise<void>;
   updatePermission?(sessionId: string, permission: Array<{ permission: string; pattern: string; action: "allow" | "deny" | "ask" }>, directory?: string): Promise<void>;
   promptWithUsage?(sessionId: string, input: SessionPromptInput): Promise<PromptResult>;
   deleteSession(sessionId: string): Promise<void>;
@@ -214,6 +215,11 @@ export class HttpOpenCodeBridge implements OpenCodeBridge {
     if (result.error) throw new Error(`updatePermission failed: ${formatError(result.error)}`);
   }
 
+  async switchAgent(sessionId: string, agent: string): Promise<void> {
+    const result = await this.client.v2.session.switchAgent({ sessionID: sessionId, agent });
+    if (result.error) throw new Error(`switchAgent failed: ${formatError(result.error)}`);
+  }
+
   async switchModel(sessionId: string, model: { providerID: string; modelID: string }): Promise<void> {
     const result = await this.client.v2.session.switchModel({
       sessionID: sessionId,
@@ -376,6 +382,11 @@ export class InjectedOpenCodeBridge implements OpenCodeBridge {
       permission,
     });
     if (result.error) throw new Error(`updatePermission failed: ${formatError(result.error)}`);
+  }
+
+  async switchAgent(sessionId: string, agent: string): Promise<void> {
+    const result = await this.client.v2.session.switchAgent({ sessionID: sessionId, agent });
+    if (result.error) throw new Error(`switchAgent failed: ${formatError(result.error)}`);
   }
 
   async switchModel(sessionId: string, model: { providerID: string; modelID: string }): Promise<void> {

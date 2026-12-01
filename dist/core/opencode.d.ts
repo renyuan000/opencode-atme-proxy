@@ -49,6 +49,7 @@ export interface OpenCodeBridge {
         providerID: string;
         modelID: string;
     }): Promise<void>;
+    switchAgent?(sessionId: string, agent: string): Promise<void>;
     updatePermission?(sessionId: string, permission: Array<{
         permission: string;
         pattern: string;
@@ -95,6 +96,7 @@ export declare class HttpOpenCodeBridge implements OpenCodeBridge {
         pattern: string;
         action: "allow" | "deny" | "ask";
     }>, directory?: string): Promise<void>;
+    switchAgent(sessionId: string, agent: string): Promise<void>;
     switchModel(sessionId: string, model: {
         providerID: string;
         modelID: string;
@@ -125,6 +127,7 @@ export declare class InjectedOpenCodeBridge implements OpenCodeBridge {
         pattern: string;
         action: "allow" | "deny" | "ask";
     }>, directory?: string): Promise<void>;
+    switchAgent(sessionId: string, agent: string): Promise<void>;
     switchModel(sessionId: string, model: {
         providerID: string;
         modelID: string;

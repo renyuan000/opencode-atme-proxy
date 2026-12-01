@@ -207,6 +207,24 @@ export class SessionManager {
     if (existing && existing.directory === input.directory) {
       const alive = await this.probeSession(existing.sessionId, existing.directory);
       if (alive === "unsupported" || alive === "unknown" || (alive && !alive.timeArchived)) {
+        const desiredAgent =
+          input.agent ??
+          (input.role === "analysis"
+            ? this.options.config.subagents.analyst
+            : input.role === "review"
+              ? this.options.config.subagents.reviewer
+              : undefined);
+        if (desiredAgent && this.options.bridge.switchAgent) {
+          try {
+            await this.options.bridge.switchAgent(existing.sessionId, desiredAgent);
+          } catch (error) {
+            this.options.logger.warn("session agent switch failed; reusing old agent", {
+              sessionId: existing.sessionId,
+              agent: desiredAgent,
+              error: toErrorMessage(error),
+            });
+          }
+        }
         if (input.permission && this.options.bridge.updatePermission) {
           await this.options.bridge.updatePermission(existing.sessionId, input.permission, input.directory);
         }
@@ -248,11 +266,12 @@ export class SessionManager {
       input.conversationId,
     );
     const roleAgent =
-      input.role === "analysis"
+      input.agent ??
+      (input.role === "analysis"
         ? this.options.config.subagents.analyst
         : input.role === "review"
           ? this.options.config.subagents.reviewer
-          : input.agent;
+          : undefined);
     const sessionId = await this.options.bridge.createSession({
       directory: input.directory,
       title: input.web ? `${input.title}:web` : input.title,
@@ -445,13 +464,14 @@ export class SessionManager {
         input.conversationId,
       );
       const roleAgent =
-        input.role === "analysis"
+        input.agent ??
+        (input.role === "analysis"
           ? this.options.config.subagents.analyst
           : input.role === "execution"
             ? this.options.config.subagents.executor
             : input.role === "review"
               ? this.options.config.subagents.reviewer
-              : input.agent;
+              : undefined);
       const sessionId = await this.options.bridge.createSession({
         directory: input.directory,
         title: input.title,
