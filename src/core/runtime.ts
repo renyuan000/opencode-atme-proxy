@@ -374,14 +374,6 @@ export class ProxyRuntime {
       ...withProjectReadPaths(EXECUTION_PERMISSION, projectPaths),
       ...protectedProjectRules(projectPaths),
     ];
-    const permissionFingerprint = createHash("sha256")
-      .update(JSON.stringify({
-        readOnly: this.readOnlyPermission,
-        ownerDm: this.ownerDmPermission,
-        execution: this.executionPermission,
-      }))
-      .digest("hex")
-      .slice(0, 10);
     this.stateDir = requireStateDir(this.config);
     this.groupState = new GroupStateLayout(
       join(this.stateDir, "groups"),
@@ -428,7 +420,6 @@ export class ProxyRuntime {
       config: this.config,
       logger: this.logger.child("sessions"),
       readOnlyPermission: this.readOnlyPermission,
-      permissionFingerprint,
       linkTaskSession: ({ chatId, taskId, role, sessionId }) =>
         this.taskLinks.linkSession(chatId, sessionId, taskId, role),
       epochFor: (chatId) =>

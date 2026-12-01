@@ -59,7 +59,6 @@ export interface SessionManagerOptions {
   logger: Logger;
   readOnlyPermission: SessionPermission[];
   epochFor?: (chatId: string) => number;
-  permissionFingerprint?: string;
   linkTaskSession?(input: {
     chatId: string;
     taskId: string;
@@ -109,10 +108,7 @@ export class SessionManager {
     conversationId?: string,
   ): string {
     const conversation = conversationId ?? `${platform}:${chatId}`;
-    const permission = this.options.permissionFingerprint
-      ? `:p${this.options.permissionFingerprint}`
-      : "";
-    return `${prefix}:${conversation}:e${this.epochFor(chatId)}${permission}`;
+    return `${prefix}:${conversation}:e${this.epochFor(chatId)}`;
   }
 
   async coordinatorSession(

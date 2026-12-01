@@ -56,7 +56,6 @@ export interface SessionManagerOptions {
     logger: Logger;
     readOnlyPermission: SessionPermission[];
     epochFor?: (chatId: string) => number;
-    permissionFingerprint?: string;
     linkTaskSession?(input: {
         chatId: string;
         taskId: string;

@@ -33,10 +33,7 @@ export class SessionManager {
     }
     sessionKey(prefix, platform, chatId, conversationId) {
         const conversation = conversationId ?? `${platform}:${chatId}`;
-        const permission = this.options.permissionFingerprint
-            ? `:p${this.options.permissionFingerprint}`
-            : "";
-        return `${prefix}:${conversation}:e${this.epochFor(chatId)}${permission}`;
+        return `${prefix}:${conversation}:e${this.epochFor(chatId)}`;
     }
     async coordinatorSession(platform, chatId, directory, title, conversationId) {
         const key = this.sessionKey("coordinator", platform, chatId, conversationId);
