@@ -180,14 +180,16 @@ export class NotificationService {
     message: IncomingMessage,
     text: string,
     mentions?: Array<{ id: string; name?: string }>,
+    replyToMessageId?: string,
   ): Promise<boolean> {
-    return (await this.safeReplyResult(message, text, mentions)).ok;
+    return (await this.safeReplyResult(message, text, mentions, replyToMessageId)).ok;
   }
 
   async safeReplyResult(
     message: IncomingMessage,
     text: string,
     mentions?: Array<{ id: string; name?: string }>,
+    replyToMessageId?: string,
   ): Promise<{ ok: boolean; messageId?: string }> {
     const mentionKey = mentions?.map((item) => item.id).join(",") ?? "";
     const key = `reply:${message.platform}:${message.messageId}:${sha256(`${text}:${mentionKey}`).slice(0, 12)}`;
@@ -200,7 +202,7 @@ export class NotificationService {
     try {
       await this.options.sendLimiter.take();
       const result = await this.options.platform.reply(
-        { chatId: message.chat.id, messageId: message.messageId },
+        { chatId: message.chat.id, messageId: replyToMessageId ?? message.messageId },
         { kind: "text", text, ...(mentions?.length ? { mentions } : {}), uuid: stableUuid(key) },
       );
       this.options.outbound.add(key, message.chat.id);

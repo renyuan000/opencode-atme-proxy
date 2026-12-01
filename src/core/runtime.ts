@@ -3398,7 +3398,12 @@ export class ProxyRuntime {
           if (ownerId) mentions.set(ownerId, { id: ownerId });
           const botId = this.config.platforms.feishu.botOpenId;
           if (botId) mentions.delete(botId);
-          await this.safeReply(message, decision.text, [...mentions.values()]);
+          await this.safeReply(
+            message,
+            decision.text,
+            [...mentions.values()],
+            message.replyToMessageId ?? task.candidateMessageId ?? task.approvalMessageId ?? task.messageIds[0],
+          );
         }
       } else {
         const sent = await this.sendOwnerReplyResult(message, replyText, replyTarget);
@@ -5641,16 +5646,18 @@ export class ProxyRuntime {
     message: IncomingMessage,
     text: string,
     mentions?: Array<{ id: string; name?: string }>,
+    replyToMessageId?: string,
   ): Promise<boolean> {
-    return this.notificationService.safeReply(message, text, mentions);
+    return this.notificationService.safeReply(message, text, mentions, replyToMessageId);
   }
 
   private safeReplyResult(
     message: IncomingMessage,
     text: string,
     mentions?: Array<{ id: string; name?: string }>,
+    replyToMessageId?: string,
   ): ReturnType<NotificationService["safeReplyResult"]> {
-    return this.notificationService.safeReplyResult(message, text, mentions);
+    return this.notificationService.safeReplyResult(message, text, mentions, replyToMessageId);
   }
 
   private sendToApprover(text: string): Promise<boolean> {

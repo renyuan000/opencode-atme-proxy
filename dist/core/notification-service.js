@@ -137,10 +137,10 @@ export class NotificationService {
     sendToApprover(text) {
         return this.sendToOwner(text);
     }
-    async safeReply(message, text, mentions) {
-        return (await this.safeReplyResult(message, text, mentions)).ok;
+    async safeReply(message, text, mentions, replyToMessageId) {
+        return (await this.safeReplyResult(message, text, mentions, replyToMessageId)).ok;
     }
-    async safeReplyResult(message, text, mentions) {
+    async safeReplyResult(message, text, mentions, replyToMessageId) {
         const mentionKey = mentions?.map((item) => item.id).join(",") ?? "";
         const key = `reply:${message.platform}:${message.messageId}:${sha256(`${text}:${mentionKey}`).slice(0, 12)}`;
         if (this.options.outbound.has(key, message.chat.id)) {
@@ -151,7 +151,7 @@ export class NotificationService {
         }
         try {
             await this.options.sendLimiter.take();
-            const result = await this.options.platform.reply({ chatId: message.chat.id, messageId: message.messageId }, { kind: "text", text, ...(mentions?.length ? { mentions } : {}), uuid: stableUuid(key) });
+            const result = await this.options.platform.reply({ chatId: message.chat.id, messageId: replyToMessageId ?? message.messageId }, { kind: "text", text, ...(mentions?.length ? { mentions } : {}), uuid: stableUuid(key) });
             this.options.outbound.add(key, message.chat.id);
             await this.options.outbound.flush();
             try {

@@ -3033,7 +3033,7 @@ export class ProxyRuntime {
                     const botId = this.config.platforms.feishu.botOpenId;
                     if (botId)
                         mentions.delete(botId);
-                    await this.safeReply(message, decision.text, [...mentions.values()]);
+                    await this.safeReply(message, decision.text, [...mentions.values()], message.replyToMessageId ?? task.candidateMessageId ?? task.approvalMessageId ?? task.messageIds[0]);
                 }
             }
             else {
@@ -5111,11 +5111,11 @@ export class ProxyRuntime {
     askOpenCode(message, style, signal, depth = "answer") {
         return this.replyService.draft(message, style, signal, depth);
     }
-    safeReply(message, text, mentions) {
-        return this.notificationService.safeReply(message, text, mentions);
+    safeReply(message, text, mentions, replyToMessageId) {
+        return this.notificationService.safeReply(message, text, mentions, replyToMessageId);
     }
-    safeReplyResult(message, text, mentions) {
-        return this.notificationService.safeReplyResult(message, text, mentions);
+    safeReplyResult(message, text, mentions, replyToMessageId) {
+        return this.notificationService.safeReplyResult(message, text, mentions, replyToMessageId);
     }
     sendToApprover(text) {
         return this.notificationService.sendToApprover(text);
