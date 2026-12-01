@@ -132,6 +132,14 @@ export class HttpOpenCodeBridge {
         }
         return { text, usage };
     }
+    async switchModel(sessionId, model) {
+        const result = await this.client.v2.session.switchModel({
+            sessionID: sessionId,
+            model: { id: model.modelID, providerID: model.providerID },
+        });
+        if (result.error)
+            throw new Error(`switchModel failed: ${formatError(result.error)}`);
+    }
     async getSession(sessionId, directory) {
         const result = await this.client.session.get({
             sessionID: sessionId,
@@ -271,6 +279,14 @@ export class InjectedOpenCodeBridge {
             usage.totalTokens += part.tokens.total ?? part.tokens.input + part.tokens.output + part.tokens.reasoning;
         }
         return { text, usage };
+    }
+    async switchModel(sessionId, model) {
+        const result = await this.client.v2.session.switchModel({
+            sessionID: sessionId,
+            model: { id: model.modelID, providerID: model.providerID },
+        });
+        if (result.error)
+            throw new Error(`switchModel failed: ${formatError(result.error)}`);
     }
     async getSession(sessionId, directory) {
         const result = await this.client.session.get({

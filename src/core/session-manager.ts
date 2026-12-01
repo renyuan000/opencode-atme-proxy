@@ -211,6 +211,9 @@ export class SessionManager {
     if (existing && existing.directory === input.directory) {
       const alive = await this.probeSession(existing.sessionId, existing.directory);
       if (alive === "unsupported" || alive === "unknown" || (alive && !alive.timeArchived)) {
+        if (input.model && this.options.bridge.switchModel) {
+          await this.options.bridge.switchModel(existing.sessionId, input.model);
+        }
         if (input.taskId) {
           await this.options.linkTaskSession?.({
             chatId: input.chatId,

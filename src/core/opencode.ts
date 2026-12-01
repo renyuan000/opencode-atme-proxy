@@ -48,6 +48,7 @@ export interface PromptResult {
 export interface OpenCodeBridge {
   createSession(input: SessionCreateInput): Promise<string>;
   prompt(sessionId: string, input: SessionPromptInput): Promise<string>;
+  switchModel?(sessionId: string, model: { providerID: string; modelID: string }): Promise<void>;
   promptWithUsage?(sessionId: string, input: SessionPromptInput): Promise<PromptResult>;
   deleteSession(sessionId: string): Promise<void>;
   getClient(): OpencodeClient;
@@ -199,6 +200,14 @@ export class HttpOpenCodeBridge implements OpenCodeBridge {
     return { text, usage };
   }
 
+  async switchModel(sessionId: string, model: { providerID: string; modelID: string }): Promise<void> {
+    const result = await this.client.v2.session.switchModel({
+      sessionID: sessionId,
+      model: { id: model.modelID, providerID: model.providerID },
+    });
+    if (result.error) throw new Error(`switchModel failed: ${formatError(result.error)}`);
+  }
+
   async getSession(sessionId: string, directory?: string): Promise<SessionInfo | undefined> {
     const result = await this.client.session.get({
       sessionID: sessionId,
@@ -340,6 +349,14 @@ export class InjectedOpenCodeBridge implements OpenCodeBridge {
       usage.totalTokens += part.tokens.total ?? part.tokens.input + part.tokens.output + part.tokens.reasoning;
     }
     return { text, usage };
+  }
+
+  async switchModel(sessionId: string, model: { providerID: string; modelID: string }): Promise<void> {
+    const result = await this.client.v2.session.switchModel({
+      sessionID: sessionId,
+      model: { id: model.modelID, providerID: model.providerID },
+    });
+    if (result.error) throw new Error(`switchModel failed: ${formatError(result.error)}`);
   }
 
   async getSession(sessionId: string, directory?: string): Promise<SessionInfo | undefined> {

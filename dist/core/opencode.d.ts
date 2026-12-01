@@ -45,6 +45,10 @@ export interface PromptResult {
 export interface OpenCodeBridge {
     createSession(input: SessionCreateInput): Promise<string>;
     prompt(sessionId: string, input: SessionPromptInput): Promise<string>;
+    switchModel?(sessionId: string, model: {
+        providerID: string;
+        modelID: string;
+    }): Promise<void>;
     promptWithUsage?(sessionId: string, input: SessionPromptInput): Promise<PromptResult>;
     deleteSession(sessionId: string): Promise<void>;
     getClient(): OpencodeClient;
@@ -81,6 +85,10 @@ export declare class HttpOpenCodeBridge implements OpenCodeBridge {
     createSession(input: SessionCreateInput): Promise<string>;
     prompt(sessionId: string, input: SessionPromptInput): Promise<string>;
     promptWithUsage(sessionId: string, input: SessionPromptInput): Promise<PromptResult>;
+    switchModel(sessionId: string, model: {
+        providerID: string;
+        modelID: string;
+    }): Promise<void>;
     getSession(sessionId: string, directory?: string): Promise<SessionInfo | undefined>;
     archiveSession(sessionId: string, directory?: string): Promise<void>;
     listChildren(sessionId: string, directory?: string): Promise<SessionInfo[]>;
@@ -102,6 +110,10 @@ export declare class InjectedOpenCodeBridge implements OpenCodeBridge {
     createSession(input: SessionCreateInput): Promise<string>;
     prompt(sessionId: string, input: SessionPromptInput): Promise<string>;
     promptWithUsage(sessionId: string, input: SessionPromptInput): Promise<PromptResult>;
+    switchModel(sessionId: string, model: {
+        providerID: string;
+        modelID: string;
+    }): Promise<void>;
     getSession(sessionId: string, directory?: string): Promise<SessionInfo | undefined>;
     archiveSession(sessionId: string, directory?: string): Promise<void>;
     listChildren(sessionId: string, directory?: string): Promise<SessionInfo[]>;
