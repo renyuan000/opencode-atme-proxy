@@ -351,10 +351,16 @@ ${task.title}
     groupLabel(chatId) {
         if (!chatId)
             return "未知群";
+        if (chatId.startsWith("user:") || chatId === "dm")
+            return "私聊";
         const name = this.options.config.platforms.feishu.groups.find((group) => group.chatId === chatId)?.name;
         if (name)
             return name;
-        return /^oc_/.test(chatId) ? "未知群" : chatId;
+        if (/^oc_/.test(chatId))
+            return "未知群";
+        if (/^ou_/.test(chatId))
+            return "未知成员";
+        return chatId;
     }
     async replyManagementResult(toast) {
         const view = await this.replyManagementView(false);

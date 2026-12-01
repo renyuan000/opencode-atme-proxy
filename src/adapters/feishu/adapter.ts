@@ -1058,6 +1058,7 @@ export function renderApprovalCard(view: Parameters<PlatformAdapter["renderAppro
 export function renderReplyManagementCard(view: ReplyManagementView): OutboundMessage {
   const displayLabel = (value: string | undefined, fallback: string): string => {
     if (!value) return fallback;
+    if (value === "dm" || value.startsWith("user:")) return "私聊";
     if (/^ou_/.test(value)) return "未知成员";
     if (/^oc_/.test(value)) return "未知群";
     return value;

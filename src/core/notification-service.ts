@@ -58,7 +58,7 @@ export class NotificationService {
           await this.options.sentReplies.add({
             platform: "feishu",
             chatId: `user:${openId}`,
-            senderLabel: openId,
+            senderLabel: "机器人",
             sourceMessageId,
             sentMessageId: result.messageId,
             text,

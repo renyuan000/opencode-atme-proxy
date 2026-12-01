@@ -980,6 +980,8 @@ export function renderReplyManagementCard(view) {
     const displayLabel = (value, fallback) => {
         if (!value)
             return fallback;
+        if (value === "dm" || value.startsWith("user:"))
+            return "私聊";
         if (/^ou_/.test(value))
             return "未知成员";
         if (/^oc_/.test(value))
