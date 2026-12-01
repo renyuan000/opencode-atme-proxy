@@ -3887,6 +3887,10 @@ export class ProxyRuntime {
             return false;
         if (await this.handleFileDownloadRequest(message))
             return true;
+        if (/(先不改|暂缓|暂不|先停|停止|别改|不要改|不改了|先别|后续再|等前场|待前场)/.test(message.text)) {
+            await this.markProcessed(message);
+            return true;
+        }
         const ownerWork = this.isOwnerWorkRequest(message.text);
         if (!this.asksForAnalysis(message.text) && !ownerWork)
             return false;
