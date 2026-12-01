@@ -399,6 +399,7 @@ test("fyi mention does not create a reply approval", async () => {
     };
     await runtime.start();
     await runtime.ingest(mention("m-fyi", "[图片] 设备主机指纹和端口服务指纹分成两个 topic"));
+    await runtime.ingest(mention("m-fyi-ack", "好的"));
     await new Promise((r) => setTimeout(r, 120));
     assert.equal(adapter.sent.length, 0);
     assert.equal(adapter.replies.length, 0);
