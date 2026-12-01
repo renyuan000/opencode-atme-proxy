@@ -627,6 +627,7 @@ export class ProxyRuntime {
       cancelTasks: (arg) => this.cancelTasks(arg),
       restoreTask: (arg) => this.restoreTask(arg),
       taskSessions: (arg) => this.taskSessions(arg),
+      listSessions: (arg) => this.listSessions(arg),
       allowPermission: (arg) => this.permissionBridge.reply(arg, "once"),
       denyPermission: (arg) => this.permissionBridge.reply(arg, "reject"),
       setOwnerFocus: (arg, kind) => this.setOwnerFocus(arg, kind),
@@ -2528,6 +2529,29 @@ export class ProxyRuntime {
     }
     await this.pending.flush();
     return `已归档 ${tasks.length} 条任务；任务文件和审计均保留，可 /任务恢复 恢复。`;
+  }
+
+  private async listSessions(arg: string): Promise<string> {
+    const query = arg.trim().toLowerCase();
+    const groups = this.config.platforms.feishu.groups;
+    const names = new Map(groups.map((group) => [group.chatId, group.name ?? group.chatId]));
+    const rows = this.sessions
+      .list()
+      .filter(([, record]) => {
+        if (!query) return true;
+        const label = record.chatId ? names.get(record.chatId) ?? record.chatId : "私聊";
+        return label.toLowerCase().includes(query) || record.chatId?.toLowerCase().includes(query) || record.sessionId.toLowerCase().includes(query);
+      })
+      .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
+      .slice(0, 100);
+    if (rows.length === 0) return `没有找到会话${query ? `：${arg.trim()}` : ""}`;
+    return [
+      `Session 共 ${rows.length} 条（最多显示 100 条）`,
+      ...rows.map(([, record]) => {
+        const label = record.chatId ? names.get(record.chatId) ?? record.chatId : "私聊";
+        return `${record.kind.padEnd(11)} ${record.sessionId}${record.taskId ? ` task=${record.taskId}` : ""}${record.archivedAt ? " [archived]" : ""}\n  ${label}\n  ${record.directory}`;
+      }),
+    ].join("\n");
   }
 
   private async taskSessions(arg: string): Promise<string> {

@@ -32,6 +32,7 @@ export interface OwnerCommandServiceOptions {
     purgeTasks(arg: string): Promise<string>;
     cancelTasks(arg: string): Promise<string>;
     taskSessions(arg: string): Promise<string>;
+    listSessions(arg: string): Promise<string>;
     allowPermission(arg: string): Promise<string>;
     denyPermission(arg: string): Promise<string>;
     setOwnerFocus(arg: string, kind: "direction" | "keywords"): Promise<string>;

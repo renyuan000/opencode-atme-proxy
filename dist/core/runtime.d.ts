@@ -155,6 +155,7 @@ export declare class ProxyRuntime {
     private listTasks;
     private reanalyzeTasks;
     private archiveTasks;
+    private listSessions;
     private taskSessions;
     private restoreTask;
     private sweepTaskRuns;

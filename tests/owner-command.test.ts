@@ -39,6 +39,10 @@ test("parses slash commands", () => {
     command: "permission_deny",
     arg: "",
   });
+  assert.deepEqual(parseOwnerCommand("/会话 产品-流分装置"), {
+    command: "sessions",
+    arg: "产品-流分装置",
+  });
   assert.deepEqual(parseOwnerCommand("/任务会话 task_123"), {
     command: "task_sessions",
     arg: "task_123",
