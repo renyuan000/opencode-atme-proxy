@@ -32,7 +32,7 @@ export class IntentService {
                 {
                     role: "system",
                     content: [
-                        "判断这条群消息对 owner 是什么动作，不要只看关键词。",
+                        "判断这条消息对 owner 是什么动作，不要只看关键词。消息可能是中文、英文或中英混合；按语义判断。",
                         "hold：暂缓、停止、取消、不改、先别动、等确认、后续再说；",
                         "task：明确要求开发、修改、修复、执行、部署；",
                         "question：向 owner 提问或请求确认；",
@@ -63,7 +63,7 @@ export class IntentService {
             });
         }
         return {
-            action: /(先不改|暂缓|暂不|先停|停止|别改|不要改|不改了|先别|后续再|等前场|待前场|不用管|不用处理|不用回复|忽略|跳过|测试数据|不是我们的任务|不需要做)/.test(message.text)
+            action: /(先不改|暂缓|暂不|先停|停止|别改|不要改|不改了|先别|后续再|等前场|待前场|不用管|不用处理|不用回复|忽略|跳过|测试数据|不是我们的任务|不需要做|\bignore\b|\bskip\b|\bcancel\b|\bstop\b|\bhold\b|never mind|no need|don.t bother|do not bother|not our task|test data|leave it|drop it)/i.test(message.text)
                 ? "hold"
                 : "task",
             confidence: 0.3,
