@@ -13,9 +13,15 @@ export interface IntentServiceOptions {
     replyOptions: ReplyStyleOptions;
     logger: Logger;
 }
+export interface OwnerInstructionDecision {
+    action: "hold" | "task" | "question" | "chat";
+    confidence: number;
+    reason: string;
+}
 export declare class IntentService {
     private readonly options;
     constructor(options: IntentServiceOptions);
     classifyOne(message: IncomingMessage, signal: AbortSignal): Promise<Classification | undefined>;
+    classifyOwnerInstruction(message: IncomingMessage, signal: AbortSignal): Promise<OwnerInstructionDecision>;
     decideBotIntent(message: IncomingMessage, signal: AbortSignal): Promise<BotIntent>;
 }

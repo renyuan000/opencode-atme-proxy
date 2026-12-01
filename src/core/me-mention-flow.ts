@@ -36,19 +36,6 @@ export class MeMentionFlow {
 
   async handle(message: IncomingMessage, signal: AbortSignal): Promise<void> {
     let { enriched, burst } = await this.options.prepare(message, signal);
-    if (/(先不改|暂缓|暂不|先停|停止|别改|不要改|不改了|先别|后续再|等前场|待前场)/.test(enriched.text)) {
-      this.options.logger.info("mention hold/cancel instruction skipped", {
-        messageId: message.messageId,
-      });
-      await this.options.markProcessed(message);
-      for (const followup of burst) await this.options.markProcessed(followup);
-      await this.options.audit.append({
-        actor: { system: true },
-        action: "mention_hold_instruction",
-        details: { messageId: message.messageId },
-      });
-      return;
-    }
     let classification = await this.options.intentService.classifyOne(enriched, signal);
     const late = (await this.options.collectFollowups?.(
       enriched,
@@ -63,6 +50,23 @@ export class MeMentionFlow {
         count: late.length,
         messageIds: late.map((item) => item.messageId),
       });
+    }
+    if (classification?.actionability === "task") {
+      const instruction = await this.options.intentService.classifyOwnerInstruction(enriched, signal);
+      if (instruction.action === "hold") {
+        this.options.logger.info("mention hold/cancel instruction skipped", {
+          messageId: message.messageId,
+          reason: instruction.reason,
+        });
+        await this.options.markProcessed(message);
+        for (const followup of burst) await this.options.markProcessed(followup);
+        await this.options.audit.append({
+          actor: { system: true },
+          action: "mention_hold_instruction",
+          details: { messageId: message.messageId, reason: instruction.reason },
+        });
+        return;
+      }
     }
     if (
       classification?.actionability === "task" &&

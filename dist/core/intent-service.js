@@ -1,4 +1,4 @@
-import { buildBotIntentPrompt, parseBotIntent } from "./relevance.js";
+import { buildBotIntentPrompt, parseBotIntent, parseJsonLoose } from "./relevance.js";
 import { detectReplyStyle } from "./reply-style.js";
 import { toErrorMessage, truncate } from "./util.js";
 export class IntentService {
@@ -20,6 +20,55 @@ export class IntentService {
             });
             return undefined;
         }
+    }
+    async classifyOwnerInstruction(message, signal) {
+        const recent = this.options.config.context.enabled
+            ? this.options.chatContext
+                .recent(`${message.platform}:${message.chat.id}`, 6, message.messageId)
+                .map((item) => `${item.senderName ?? item.senderId}: ${truncate(item.text, 160)}`)
+            : [];
+        try {
+            const completion = await this.options.llm.complete([
+                {
+                    role: "system",
+                    content: [
+                        "判断这条群消息对 owner 是什么动作，不要只看关键词。",
+                        "hold：暂缓、停止、取消、不改、先别动、等确认、后续再说；",
+                        "task：明确要求开发、修改、修复、执行、部署；",
+                        "question：向 owner 提问或请求确认；",
+                        "chat：通知、状态同步、闲聊、已知结论。",
+                        "结合最近上下文判断；不确定时选 question/chat，不要选 task。",
+                        '只输出严格 JSON：{"action":"hold|task|question|chat","confidence":0-1,"reason":"..."}',
+                    ].join("\n"),
+                },
+                {
+                    role: "user",
+                    content: JSON.stringify({ text: message.text, recent }),
+                },
+            ], signal);
+            const parsed = parseJsonLoose(completion.text);
+            const action = parsed?.action;
+            if (action === "hold" || action === "task" || action === "question" || action === "chat") {
+                return {
+                    action,
+                    confidence: Number(parsed?.confidence ?? 0.5),
+                    reason: String(parsed?.reason ?? "llm instruction decision"),
+                };
+            }
+        }
+        catch (error) {
+            this.options.logger.warn("owner instruction classification failed", {
+                messageId: message.messageId,
+                error: toErrorMessage(error),
+            });
+        }
+        return {
+            action: /(先不改|暂缓|暂不|先停|停止|别改|不要改|不改了|先别|后续再|等前场|待前场)/.test(message.text)
+                ? "hold"
+                : "task",
+            confidence: 0.3,
+            reason: "llm unavailable; local fallback",
+        };
     }
     async decideBotIntent(message, signal) {
         const config = this.options.config;
