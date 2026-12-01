@@ -65,6 +65,11 @@ export interface SessionManagerOptions {
     role: string;
     sessionId: string;
   }): Promise<void>;
+  replaceTaskSession?(input: {
+    chatId: string;
+    oldSessionId: string;
+    newSessionId: string;
+  }): void | Promise<void>;
   unlinkTaskSession?(input: {
     chatId: string;
     sessionId: string;
@@ -205,20 +210,42 @@ export class SessionManager {
     }
   }
 
-  private async retireSession(record: SessionRecord, reason: string): Promise<void> {
-    if (record.chatId) {
+  private async retireSession(
+    record: SessionRecord,
+    newSessionId: string,
+    reason: string,
+  ): Promise<void> {
+    if (record.chatId && record.sessionId !== newSessionId) {
       try {
-        await this.options.unlinkTaskSession?.({
-          chatId: record.chatId,
-          sessionId: record.sessionId,
-        });
+        if (this.options.replaceTaskSession) {
+          await this.options.replaceTaskSession({
+            chatId: record.chatId,
+            oldSessionId: record.sessionId,
+            newSessionId,
+          });
+        } else {
+          await this.options.unlinkTaskSession?.({
+            chatId: record.chatId,
+            sessionId: record.sessionId,
+          });
+        }
       } catch (error) {
-        this.options.logger.warn("failed to unlink replaced session", {
+        this.options.logger.warn("failed to move replaced session task links", {
           sessionId: record.sessionId,
+          newSessionId,
           reason,
           error: toErrorMessage(error),
         });
       }
+    }
+    if (record.kind !== "worker" && record.kind !== "child") {
+      this.options.logger.info("replaced session kept for active prompt safety", {
+        sessionId: record.sessionId,
+        newSessionId,
+        kind: record.kind,
+        reason,
+      });
+      return;
     }
     try {
       if (!this.options.bridge.archiveSession) {
@@ -302,7 +329,9 @@ export class SessionManager {
         createdAt: Date.now(),
       });
       await this.options.sessions.flush();
-      if (replaced) await this.retireSession(replaced, "coordinator_permission_sync_failed");
+      if (replaced) {
+        await this.retireSession(replaced, sessionId, "coordinator_permission_sync_failed");
+      }
       this.options.logger.info("coordinator session ready", { sessionId, chatId, directory });
       return sessionId;
     });
@@ -372,7 +401,9 @@ export class SessionManager {
         createdAt: Date.now(),
       });
       await this.options.sessions.flush();
-      if (replaced) await this.retireSession(replaced, "group_permission_sync_failed");
+      if (replaced) {
+        await this.retireSession(replaced, sessionId, "group_permission_sync_failed");
+      }
       return sessionId;
     });
   }
@@ -443,24 +474,34 @@ export class SessionManager {
           }
         }
 
-        if (agentOk && permissionOk) {
-          if (input.model && desiredModelKey && existing.modelKey !== desiredModelKey) {
-            const result = await this.syncModel(
-              existing.sessionId,
-              input.model,
-              `worker:${input.role}`,
-            );
-            if (result === "ok") {
-              this.options.sessions.set(key, existing.sessionId, existing.directory, {
-                kind: "worker",
-                chatId: input.chatId,
-                ...(input.conversationId ? { conversationId: input.conversationId } : {}),
-                ...(input.taskId ? { taskId: input.taskId } : {}),
-                modelKey: desiredModelKey,
-              });
-              await this.options.sessions.flush();
-            }
+        let modelOk = true;
+        if (
+          agentOk &&
+          permissionOk &&
+          input.model &&
+          desiredModelKey &&
+          existing.modelKey !== desiredModelKey
+        ) {
+          const result = await this.syncModel(
+            existing.sessionId,
+            input.model,
+            `worker:${input.role}`,
+          );
+          if (result === "failed") {
+            modelOk = false;
+          } else if (result === "ok") {
+            this.options.sessions.set(key, existing.sessionId, existing.directory, {
+              kind: "worker",
+              chatId: input.chatId,
+              ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+              ...(input.taskId ? { taskId: input.taskId } : {}),
+              modelKey: desiredModelKey,
+            });
+            await this.options.sessions.flush();
           }
+        }
+
+        if (agentOk && permissionOk && modelOk) {
           if (input.taskId) {
             await this.options.linkTaskSession?.({
               chatId: input.chatId,
@@ -482,6 +523,12 @@ export class SessionManager {
         }
         if (!agentOk) {
           this.options.logger.warn("worker agent sync failed; recreating session", {
+            sessionId: existing.sessionId,
+            role: input.role,
+          });
+        }
+        if (!modelOk) {
+          this.options.logger.warn("worker model sync failed; recreating session", {
             sessionId: existing.sessionId,
             role: input.role,
           });
@@ -541,7 +588,7 @@ export class SessionManager {
       });
     }
     await input.onSession?.(sessionId);
-    if (replaced) await this.retireSession(replaced, "worker_session_replaced");
+    if (replaced) await this.retireSession(replaced, sessionId, "worker_session_replaced");
     return sessionId;
   }
 

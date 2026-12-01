@@ -55,6 +55,7 @@ export declare class TaskStateDb {
     linkMessage(messageId: string, taskId: string): void;
     linkSession(sessionId: string, taskId: string, role: string): void;
     unlinkSession(sessionId: string): void;
+    replaceSession(oldSessionId: string, newSessionId: string): void;
     findByMessage(messageId: string): string | undefined;
     findBySession(sessionId: string): {
         taskId: string;

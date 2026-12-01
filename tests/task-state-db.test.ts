@@ -140,3 +140,18 @@ test("purge keeps a restorable task tombstone with source and card links", async
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("moves task links when a session is replaced", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-task-state-replace-"));
+  try {
+    const db = new TaskStateDb(join(dir, "cache", "state.db"), "chat");
+    db.linkSession("ses_old", "task_1", "analysis");
+    db.linkSession("ses_old", "task_2", "review");
+    db.replaceSession("ses_old", "ses_new");
+    assert.deepEqual(db.findByTask("task_1"), [{ sessionId: "ses_new", role: "analysis" }]);
+    assert.deepEqual(db.findByTask("task_2"), [{ sessionId: "ses_new", role: "review" }]);
+    db.close();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

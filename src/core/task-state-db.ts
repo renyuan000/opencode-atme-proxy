@@ -329,6 +329,27 @@ export class TaskStateDb {
       .run(this.chatId, sessionId);
   }
 
+  replaceSession(oldSessionId: string, newSessionId: string): void {
+    if (!oldSessionId || !newSessionId || oldSessionId === newSessionId) return;
+    const links = this.db
+      .prepare("SELECT task_id, role FROM task_links WHERE chat_id = ? AND session_id = ?")
+      .all(this.chatId, oldSessionId) as Array<{ task_id: string; role: string }>;
+    if (links.length === 0) return;
+    const insert = this.db.prepare(
+      `INSERT OR IGNORE INTO task_links(chat_id, session_id, task_id, role, created_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    );
+    const replace = this.db.transaction(() => {
+      for (const link of links) {
+        insert.run(this.chatId, newSessionId, link.task_id, link.role, Date.now());
+      }
+      this.db
+        .prepare("DELETE FROM task_links WHERE chat_id = ? AND session_id = ?")
+        .run(this.chatId, oldSessionId);
+    });
+    replace();
+  }
+
   findByMessage(messageId: string): string | undefined {
     const row = this.db
       .prepare("SELECT task_id FROM task_links WHERE chat_id = ? AND message_id = ?")

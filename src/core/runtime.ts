@@ -422,6 +422,8 @@ export class ProxyRuntime {
       readOnlyPermission: this.readOnlyPermission,
       linkTaskSession: ({ chatId, taskId, role, sessionId }) =>
         this.taskLinks.linkSession(chatId, sessionId, taskId, role),
+      replaceTaskSession: ({ chatId, oldSessionId, newSessionId }) =>
+        this.taskLinks.replaceSession(chatId, oldSessionId, newSessionId),
       unlinkTaskSession: ({ chatId, sessionId }) =>
         this.taskLinks.unlinkSession(chatId, sessionId),
       epochFor: (chatId) =>

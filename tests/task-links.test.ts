@@ -24,3 +24,18 @@ test("persists message and session task links", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("moves a session link when the session is replaced", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-task-links-replace-"));
+  try {
+    const path = join(dir, "cache", "task-links.json");
+    const store = new TaskLinkStore(path);
+    await store.load();
+    await store.linkSession("ses_old", "task_1", "analysis");
+    await store.replaceSession("ses_old", "ses_new");
+    assert.equal(store.findBySession("ses_old"), undefined);
+    assert.deepEqual(store.findBySession("ses_new"), { taskId: "task_1", role: "analysis" });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

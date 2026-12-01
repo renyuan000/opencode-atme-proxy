@@ -19,6 +19,7 @@ export declare class TaskLinkStore {
     linkMessage(messageId: string, taskId: string): Promise<void>;
     linkSession(sessionId: string, taskId: string, role: string): Promise<void>;
     unlinkSession(sessionId: string): Promise<void>;
+    replaceSession(oldSessionId: string, newSessionId: string): Promise<void>;
     findByMessage(messageId: string): string | undefined;
     findBySession(sessionId: string): {
         taskId: string;
@@ -42,6 +43,7 @@ export declare class ScopedTaskLinks {
     linkMessage(chatId: string, messageId: string, taskId: string): Promise<void>;
     linkSession(chatId: string, sessionId: string, taskId: string, role: string): Promise<void>;
     unlinkSession(chatId: string, sessionId: string): void;
+    replaceSession(chatId: string, oldSessionId: string, newSessionId: string): void;
     findByMessage(chatId: string, messageId: string): string | undefined;
     findByMessageAny(messageId: string): string | undefined;
     findBySession(chatId: string, sessionId: string): {

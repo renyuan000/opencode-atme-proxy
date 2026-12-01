@@ -62,6 +62,11 @@ export interface SessionManagerOptions {
         role: string;
         sessionId: string;
     }): Promise<void>;
+    replaceTaskSession?(input: {
+        chatId: string;
+        oldSessionId: string;
+        newSessionId: string;
+    }): void | Promise<void>;
     unlinkTaskSession?(input: {
         chatId: string;
         sessionId: string;

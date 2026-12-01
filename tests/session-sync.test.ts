@@ -81,7 +81,7 @@ test("worker permission sync failure recreates the session", async () => {
   }
 });
 
-test("worker model switch failure keeps the existing session", async () => {
+test("worker model switch failure recreates the session", async () => {
   const dir = await mkdtemp(join(tmpdir(), "atme-session-switch-"));
   try {
     const sessions = new SessionStore(join(dir, "sessions.json"));
@@ -128,9 +128,9 @@ test("worker model switch failure keeps the existing session", async () => {
       model: { providerID: "provider", modelID: "model" },
     });
 
-    assert.equal(sessionId, "existing-worker");
-    assert.equal(created, 0);
-    assert.equal(sessions.get("worker:reply:feishu:chat:e1")?.sessionId, "existing-worker");
+    assert.equal(sessionId, "new-worker");
+    assert.equal(created, 1);
+    assert.equal(sessions.get("worker:reply:feishu:chat:e1")?.sessionId, "new-worker");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -203,6 +203,7 @@ test("group permission sync failure recreates the session", async () => {
     await sessions.flush();
 
     let created = 0;
+    let archived = 0;
     const manager = new SessionManager({
       bridge: {
         createSession: async () => {
@@ -214,6 +215,9 @@ test("group permission sync failure recreates the session", async () => {
         getSession: async () => ({}),
         updatePermission: async () => {
           throw new Error("permission update failed");
+        },
+        archiveSession: async () => {
+          archived += 1;
         },
       } as never,
       sessions,
@@ -229,6 +233,7 @@ test("group permission sync failure recreates the session", async () => {
 
     assert.equal(sessionId, "new-group");
     assert.equal(created, 1);
+    assert.equal(archived, 0);
     assert.equal(sessions.get("group:feishu:chat:e1")?.sessionId, "new-group");
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -430,7 +435,7 @@ test("concurrent group ensure creates one session", async () => {
   }
 });
 
-test("replaced worker unlinks the old task session", async () => {
+test("replaced worker moves task links to the new session", async () => {
   const dir = await mkdtemp(join(tmpdir(), "atme-session-unlink-"));
   try {
     const sessions = new SessionStore(join(dir, "sessions.json"));
@@ -446,7 +451,7 @@ test("replaced worker unlinks the old task session", async () => {
     });
     await sessions.flush();
 
-    const unlinked: string[] = [];
+    const replaced: Array<{ oldSessionId: string; newSessionId: string }> = [];
     const manager = new SessionManager({
       bridge: {
         createSession: async () => "new-worker",
@@ -464,8 +469,8 @@ test("replaced worker unlinks the old task session", async () => {
       } as never,
       logger: logger() as never,
       readOnlyPermission: [],
-      unlinkTaskSession: ({ sessionId }) => {
-        unlinked.push(sessionId);
+      replaceTaskSession: ({ oldSessionId, newSessionId }) => {
+        replaced.push({ oldSessionId, newSessionId });
       },
     });
 
@@ -480,7 +485,7 @@ test("replaced worker unlinks the old task session", async () => {
     });
 
     assert.equal(sessionId, "new-worker");
-    assert.deepEqual(unlinked, ["existing-worker"]);
+    assert.deepEqual(replaced, [{ oldSessionId: "existing-worker", newSessionId: "new-worker" }]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

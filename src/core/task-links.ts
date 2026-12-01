@@ -64,6 +64,16 @@ export class TaskLinkStore {
     await this.flush();
   }
 
+  async replaceSession(oldSessionId: string, newSessionId: string): Promise<void> {
+    if (!oldSessionId || !newSessionId || oldSessionId === newSessionId) return;
+    const link = this.file.bySession[oldSessionId];
+    if (!link) return;
+    if (!this.file.bySession[newSessionId]) this.file.bySession[newSessionId] = link;
+    delete this.file.bySession[oldSessionId];
+    this.dirty = true;
+    await this.flush();
+  }
+
   findByMessage(messageId: string): string | undefined {
     return this.file.byMessage[messageId];
   }
@@ -131,6 +141,10 @@ export class ScopedTaskLinks {
 
   unlinkSession(chatId: string, sessionId: string): void {
     this.store(chatId).unlinkSession(sessionId);
+  }
+
+  replaceSession(chatId: string, oldSessionId: string, newSessionId: string): void {
+    this.store(chatId).replaceSession(oldSessionId, newSessionId);
   }
 
   findByMessage(chatId: string, messageId: string): string | undefined {
