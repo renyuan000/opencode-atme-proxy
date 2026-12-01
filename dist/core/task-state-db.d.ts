@@ -54,6 +54,7 @@ export declare class TaskStateDb {
     private migrateLegacy;
     linkMessage(messageId: string, taskId: string): void;
     linkSession(sessionId: string, taskId: string, role: string): void;
+    unlinkSession(sessionId: string): void;
     findByMessage(messageId: string): string | undefined;
     findBySession(sessionId: string): {
         taskId: string;

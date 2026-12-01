@@ -62,10 +62,15 @@ export interface SessionManagerOptions {
         role: string;
         sessionId: string;
     }): Promise<void>;
+    unlinkTaskSession?(input: {
+        chatId: string;
+        sessionId: string;
+    }): void | Promise<void>;
 }
 export declare class SessionManager {
     private readonly options;
     private readonly coordinatorLocks;
+    private readonly groupLocks;
     private readonly workerLocks;
     private readonly taskChildCounts;
     private readonly childSlots;
@@ -75,8 +80,12 @@ export declare class SessionManager {
     private epochFor;
     private sessionKey;
     private permissionKey;
+    private modelKey;
     private syncPermission;
+    private syncAgent;
     private syncModel;
+    private withLock;
+    private retireSession;
     coordinatorSession(platform: string, chatId: string, directory: string, title: string, conversationId?: string): Promise<string>;
     createGroupSession(platform: string, chatId: string, directory: string, conversationId?: string, title?: string): Promise<string>;
     private workerKey;

@@ -45,6 +45,13 @@ export class TaskLinkStore {
         this.dirty = true;
         await this.flush();
     }
+    async unlinkSession(sessionId) {
+        if (!this.file.bySession[sessionId])
+            return;
+        delete this.file.bySession[sessionId];
+        this.dirty = true;
+        await this.flush();
+    }
     findByMessage(messageId) {
         return this.file.byMessage[messageId];
     }
@@ -95,6 +102,9 @@ export class ScopedTaskLinks {
     }
     async linkSession(chatId, sessionId, taskId, role) {
         this.store(chatId).linkSession(sessionId, taskId, role);
+    }
+    unlinkSession(chatId, sessionId) {
+        this.store(chatId).unlinkSession(sessionId);
     }
     findByMessage(chatId, messageId) {
         return this.store(chatId).findByMessage(messageId);

@@ -1,17 +1,23 @@
 import type { Logger } from "./logger.js";
 export type SessionKind = "coordinator" | "group" | "worker" | "child";
-export interface SessionRecord {
-    sessionId: string;
-    directory: string;
-    updatedAt: number;
-    createdAt: number;
-    kind: SessionKind;
+export interface SessionMeta {
+    kind?: SessionKind;
     taskId?: string;
     chatId?: string;
     conversationId?: string;
     contextKey?: string;
     permissionKey?: string;
+    agentKey?: string;
+    modelKey?: string;
+    createdAt?: number;
     archivedAt?: number;
+}
+export interface SessionRecord extends SessionMeta {
+    sessionId: string;
+    directory: string;
+    updatedAt: number;
+    createdAt: number;
+    kind: SessionKind;
 }
 export declare class SessionStore {
     private readonly file;
@@ -21,16 +27,7 @@ export declare class SessionStore {
     constructor(file: string, logger?: Logger);
     load(): Promise<void>;
     get(key: string): SessionRecord | undefined;
-    set(key: string, sessionId: string, directory: string, meta?: {
-        kind?: SessionKind;
-        taskId?: string;
-        chatId?: string;
-        conversationId?: string;
-        contextKey?: string;
-        permissionKey?: string;
-        createdAt?: number;
-        archivedAt?: number;
-    }): void;
+    set(key: string, sessionId: string, directory: string, meta?: SessionMeta): void;
     list(kind?: SessionKind): Array<[string, SessionRecord]>;
     delete(key: string): void;
     markContextDirty(sessionId: string): boolean;

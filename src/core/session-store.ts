@@ -4,18 +4,25 @@ import { readJsonFile, writeJsonAtomic, toErrorMessage } from "./util.js";
 
 export type SessionKind = "coordinator" | "group" | "worker" | "child";
 
-export interface SessionRecord {
-  sessionId: string;
-  directory: string;
-  updatedAt: number;
-  createdAt: number;
-  kind: SessionKind;
+export interface SessionMeta {
+  kind?: SessionKind;
   taskId?: string;
   chatId?: string;
   conversationId?: string;
   contextKey?: string;
   permissionKey?: string;
+  agentKey?: string;
+  modelKey?: string;
+  createdAt?: number;
   archivedAt?: number;
+}
+
+export interface SessionRecord extends SessionMeta {
+  sessionId: string;
+  directory: string;
+  updatedAt: number;
+  createdAt: number;
+  kind: SessionKind;
 }
 
 interface SessionFile {
@@ -67,7 +74,11 @@ export class SessionStore {
               ? { conversationId: value.conversationId }
               : {}),
             ...(typeof value.contextKey === "string" ? { contextKey: value.contextKey } : {}),
-            ...(typeof value.permissionKey === "string" ? { permissionKey: value.permissionKey } : {}),
+            ...(typeof value.permissionKey === "string"
+              ? { permissionKey: value.permissionKey }
+              : {}),
+            ...(typeof value.agentKey === "string" ? { agentKey: value.agentKey } : {}),
+            ...(typeof value.modelKey === "string" ? { modelKey: value.modelKey } : {}),
             ...(typeof value.archivedAt === "number" ? { archivedAt: value.archivedAt } : {}),
           };
           const normalizedKey = normalizeSessionKey(key);
@@ -93,29 +104,36 @@ export class SessionStore {
     key: string,
     sessionId: string,
     directory: string,
-    meta?: { kind?: SessionKind; taskId?: string; chatId?: string; conversationId?: string; contextKey?: string; permissionKey?: string; createdAt?: number; archivedAt?: number },
+    meta?: SessionMeta,
   ): void {
     const now = Date.now();
     const existing = this.sessions.get(key);
+    const previous = existing?.sessionId === sessionId ? existing : undefined;
     this.sessions.set(key, {
       sessionId,
       directory,
       updatedAt: now,
-      createdAt: meta?.createdAt ?? existing?.createdAt ?? now,
-      kind: meta?.kind ?? existing?.kind ?? "coordinator",
-      ...(meta?.taskId ?? existing?.taskId ? { taskId: meta?.taskId ?? existing?.taskId } : {}),
-      ...(meta?.chatId ?? existing?.chatId ? { chatId: meta?.chatId ?? existing?.chatId } : {}),
-      ...(meta?.conversationId ?? existing?.conversationId
-        ? { conversationId: meta?.conversationId ?? existing?.conversationId }
+      createdAt: meta?.createdAt ?? previous?.createdAt ?? now,
+      kind: meta?.kind ?? previous?.kind ?? "coordinator",
+      ...(meta?.taskId ?? previous?.taskId ? { taskId: meta?.taskId ?? previous?.taskId } : {}),
+      ...(meta?.chatId ?? previous?.chatId ? { chatId: meta?.chatId ?? previous?.chatId } : {}),
+      ...(meta?.conversationId ?? previous?.conversationId
+        ? { conversationId: meta?.conversationId ?? previous?.conversationId }
         : {}),
-      ...(meta?.contextKey ?? existing?.contextKey
-        ? { contextKey: meta?.contextKey ?? existing?.contextKey }
+      ...(meta?.contextKey ?? previous?.contextKey
+        ? { contextKey: meta?.contextKey ?? previous?.contextKey }
         : {}),
-      ...(meta?.permissionKey ?? existing?.permissionKey
-        ? { permissionKey: meta?.permissionKey ?? existing?.permissionKey }
+      ...(meta?.permissionKey ?? previous?.permissionKey
+        ? { permissionKey: meta?.permissionKey ?? previous?.permissionKey }
         : {}),
-      ...(meta?.archivedAt ?? existing?.archivedAt
-        ? { archivedAt: meta?.archivedAt ?? existing?.archivedAt }
+      ...(meta?.agentKey ?? previous?.agentKey
+        ? { agentKey: meta?.agentKey ?? previous?.agentKey }
+        : {}),
+      ...(meta?.modelKey ?? previous?.modelKey
+        ? { modelKey: meta?.modelKey ?? previous?.modelKey }
+        : {}),
+      ...(meta?.archivedAt ?? previous?.archivedAt
+        ? { archivedAt: meta?.archivedAt ?? previous?.archivedAt }
         : {}),
     });
     this.dirty = true;

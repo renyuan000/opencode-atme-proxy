@@ -81,8 +81,63 @@ test("worker permission sync failure recreates the session", async () => {
   }
 });
 
-test("worker model and agent switch failures keep the existing session", async () => {
+test("worker model switch failure keeps the existing session", async () => {
   const dir = await mkdtemp(join(tmpdir(), "atme-session-switch-"));
+  try {
+    const sessions = new SessionStore(join(dir, "sessions.json"));
+    await sessions.load();
+    sessions.set("coordinator:feishu:chat:e1", "coordinator", "/repo", {
+      kind: "coordinator",
+      chatId: "chat",
+    });
+    sessions.set("worker:reply:feishu:chat:e1", "existing-worker", "/repo", {
+      kind: "worker",
+      chatId: "chat",
+    });
+    await sessions.flush();
+
+    let created = 0;
+    const manager = new SessionManager({
+      bridge: {
+        createSession: async () => {
+          created += 1;
+          return "new-worker";
+        },
+        prompt: async () => "ok",
+        deleteSession: async () => {},
+        getSession: async () => ({}),
+        switchModel: async () => {
+          throw new Error("model switch failed");
+        },
+      } as never,
+      sessions,
+      config: {
+        opencode: { sessionTitlePrefix: "atme", keepSessions: true },
+        subagents: { enabled: true, analyst: "analyst", reviewer: "reviewer" },
+      } as never,
+      logger: logger() as never,
+      readOnlyPermission: [],
+    });
+
+    const sessionId = await manager.createWorkerSession({
+      platform: "feishu",
+      chatId: "chat",
+      directory: "/repo",
+      title: "worker",
+      role: "reply",
+      model: { providerID: "provider", modelID: "model" },
+    });
+
+    assert.equal(sessionId, "existing-worker");
+    assert.equal(created, 0);
+    assert.equal(sessions.get("worker:reply:feishu:chat:e1")?.sessionId, "existing-worker");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("worker agent switch failure recreates the session", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-session-agent-"));
   try {
     const sessions = new SessionStore(join(dir, "sessions.json"));
     await sessions.load();
@@ -109,9 +164,6 @@ test("worker model and agent switch failures keep the existing session", async (
         switchAgent: async () => {
           throw new Error("agent switch failed");
         },
-        switchModel: async () => {
-          throw new Error("model switch failed");
-        },
       } as never,
       sessions,
       config: {
@@ -129,12 +181,11 @@ test("worker model and agent switch failures keep the existing session", async (
       title: "worker",
       role: "analysis",
       agent: "atme-analyst",
-      model: { providerID: "provider", modelID: "model" },
     });
 
-    assert.equal(sessionId, "existing-worker");
-    assert.equal(created, 0);
-    assert.equal(sessions.get("worker:analysis:feishu:chat:e1")?.sessionId, "existing-worker");
+    assert.equal(sessionId, "new-worker");
+    assert.equal(created, 1);
+    assert.equal(sessions.get("worker:analysis:feishu:chat:e1")?.sessionId, "new-worker");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -282,6 +333,183 @@ test("matching permission keys skip repeated sync", async () => {
     assert.equal(sessionId, "existing-worker");
     assert.equal(created, 0);
     assert.equal(updates, 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("failed replacement keeps the previous mapping", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-session-replace-fail-"));
+  try {
+    const sessions = new SessionStore(join(dir, "sessions.json"));
+    await sessions.load();
+    sessions.set("coordinator:feishu:chat:e1", "coordinator", "/repo", {
+      kind: "coordinator",
+      chatId: "chat",
+    });
+    sessions.set("worker:reply:feishu:chat:e1", "existing-worker", "/repo", {
+      kind: "worker",
+      chatId: "chat",
+    });
+    await sessions.flush();
+
+    const manager = new SessionManager({
+      bridge: {
+        createSession: async () => {
+          throw new Error("create failed");
+        },
+        prompt: async () => "ok",
+        deleteSession: async () => {},
+        getSession: async () => ({}),
+        updatePermission: async (sessionId: string) => {
+          if (sessionId === "existing-worker") throw new Error("permission update failed");
+        },
+      } as never,
+      sessions,
+      config: {
+        opencode: { sessionTitlePrefix: "atme", keepSessions: true },
+        subagents: { enabled: true, analyst: "analyst", reviewer: "reviewer" },
+      } as never,
+      logger: logger() as never,
+      readOnlyPermission: [],
+    });
+
+    await assert.rejects(
+      manager.createWorkerSession({
+        platform: "feishu",
+        chatId: "chat",
+        directory: "/repo",
+        title: "worker",
+        role: "reply",
+        permission: [{ permission: "edit", pattern: "*", action: "allow" }],
+      }),
+      /create failed/,
+    );
+    assert.equal(sessions.get("worker:reply:feishu:chat:e1")?.sessionId, "existing-worker");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("concurrent group ensure creates one session", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-session-group-lock-"));
+  try {
+    const sessions = new SessionStore(join(dir, "sessions.json"));
+    await sessions.load();
+    let created = 0;
+    const manager = new SessionManager({
+      bridge: {
+        createSession: async () => {
+          created += 1;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          return "group";
+        },
+        prompt: async () => "ok",
+        deleteSession: async () => {},
+        getSession: async () => "unsupported",
+      } as never,
+      sessions,
+      config: {
+        opencode: { sessionTitlePrefix: "atme", keepSessions: true },
+        subagents: { enabled: true, analyst: "analyst", reviewer: "reviewer" },
+      } as never,
+      logger: logger() as never,
+      readOnlyPermission: [],
+    });
+
+    const [first, second] = await Promise.all([
+      manager.createGroupSession("feishu", "chat", "/repo"),
+      manager.createGroupSession("feishu", "chat", "/repo"),
+    ]);
+
+    assert.equal(first, "group");
+    assert.equal(second, "group");
+    assert.equal(created, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("replaced worker unlinks the old task session", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-session-unlink-"));
+  try {
+    const sessions = new SessionStore(join(dir, "sessions.json"));
+    await sessions.load();
+    sessions.set("coordinator:feishu:chat:e1", "coordinator", "/repo", {
+      kind: "coordinator",
+      chatId: "chat",
+    });
+    sessions.set("worker:reply:feishu:chat:e1", "existing-worker", "/repo", {
+      kind: "worker",
+      chatId: "chat",
+      taskId: "task_1",
+    });
+    await sessions.flush();
+
+    const unlinked: string[] = [];
+    const manager = new SessionManager({
+      bridge: {
+        createSession: async () => "new-worker",
+        prompt: async () => "ok",
+        deleteSession: async () => {},
+        getSession: async () => ({}),
+        updatePermission: async (sessionId: string) => {
+          if (sessionId === "existing-worker") throw new Error("permission update failed");
+        },
+      } as never,
+      sessions,
+      config: {
+        opencode: { sessionTitlePrefix: "atme", keepSessions: true },
+        subagents: { enabled: true, analyst: "analyst", reviewer: "reviewer" },
+      } as never,
+      logger: logger() as never,
+      readOnlyPermission: [],
+      unlinkTaskSession: ({ sessionId }) => {
+        unlinked.push(sessionId);
+      },
+    });
+
+    const sessionId = await manager.createWorkerSession({
+      platform: "feishu",
+      chatId: "chat",
+      directory: "/repo",
+      title: "worker",
+      role: "reply",
+      taskId: "task_1",
+      permission: [{ permission: "edit", pattern: "*", action: "allow" }],
+    });
+
+    assert.equal(sessionId, "new-worker");
+    assert.deepEqual(unlinked, ["existing-worker"]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("new session id does not inherit old sync metadata", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-session-meta-reset-"));
+  try {
+    const sessions = new SessionStore(join(dir, "sessions.json"));
+    await sessions.load();
+    sessions.set("worker:reply:feishu:chat:e1", "old", "/repo", {
+      kind: "worker",
+      chatId: "chat",
+      permissionKey: "old-permission",
+      agentKey: "old-agent",
+      modelKey: "old-model",
+      contextKey: "old-context",
+    });
+    sessions.set("worker:reply:feishu:chat:e1", "new", "/repo", {
+      kind: "worker",
+      chatId: "chat",
+    });
+
+    const record = sessions.get("worker:reply:feishu:chat:e1");
+    assert.equal(record?.sessionId, "new");
+    assert.equal(record?.permissionKey, undefined);
+    assert.equal(record?.agentKey, undefined);
+    assert.equal(record?.modelKey, undefined);
+    assert.equal(record?.contextKey, undefined);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

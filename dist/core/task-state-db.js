@@ -253,6 +253,13 @@ export class TaskStateDb {
          ON CONFLICT(chat_id, session_id, task_id) DO UPDATE SET role = excluded.role`)
             .run(this.chatId, sessionId, taskId, role, Date.now());
     }
+    unlinkSession(sessionId) {
+        if (!sessionId)
+            return;
+        this.db
+            .prepare("DELETE FROM task_links WHERE chat_id = ? AND session_id = ?")
+            .run(this.chatId, sessionId);
+    }
     findByMessage(messageId) {
         const row = this.db
             .prepare("SELECT task_id FROM task_links WHERE chat_id = ? AND message_id = ?")

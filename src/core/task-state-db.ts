@@ -322,6 +322,13 @@ export class TaskStateDb {
       .run(this.chatId, sessionId, taskId, role, Date.now());
   }
 
+  unlinkSession(sessionId: string): void {
+    if (!sessionId) return;
+    this.db
+      .prepare("DELETE FROM task_links WHERE chat_id = ? AND session_id = ?")
+      .run(this.chatId, sessionId);
+  }
+
   findByMessage(messageId: string): string | undefined {
     const row = this.db
       .prepare("SELECT task_id FROM task_links WHERE chat_id = ? AND message_id = ?")

@@ -1,7 +1,7 @@
 import type { AppConfig } from "./config.js";
 import type { Logger } from "./logger.js";
 import type { OpenCodeBridge, PromptAttachment, SessionInfo } from "./opencode.js";
-import type { SessionStore } from "./session-store.js";
+import type { SessionRecord, SessionStore } from "./session-store.js";
 import { Semaphore } from "./rate-limit.js";
 import { toErrorMessage } from "./util.js";
 
@@ -65,10 +65,15 @@ export interface SessionManagerOptions {
     role: string;
     sessionId: string;
   }): Promise<void>;
+  unlinkTaskSession?(input: {
+    chatId: string;
+    sessionId: string;
+  }): void | Promise<void>;
 }
 
 export class SessionManager {
   private readonly coordinatorLocks = new Map<string, Promise<string>>();
+  private readonly groupLocks = new Map<string, Promise<string>>();
   private readonly workerLocks = new Map<string, Promise<void>>();
   private readonly taskChildCounts = new Map<string, number>();
   private readonly childSlots: Semaphore;
@@ -112,7 +117,16 @@ export class SessionManager {
   }
 
   private permissionKey(permission: SessionPermission[]): string {
-    return JSON.stringify(permission);
+    const sorted = [...permission].sort((a, b) =>
+      `${a.permission}\u0000${a.pattern}\u0000${a.action}`.localeCompare(
+        `${b.permission}\u0000${b.pattern}\u0000${b.action}`,
+      ),
+    );
+    return JSON.stringify(sorted);
+  }
+
+  private modelKey(model: { providerID: string; modelID: string }): string {
+    return JSON.stringify(model);
   }
 
   private async syncPermission(
@@ -135,17 +149,90 @@ export class SessionManager {
     }
   }
 
+  private async syncAgent(
+    sessionId: string,
+    agent: string,
+    scope: string,
+  ): Promise<"ok" | "unsupported" | "failed"> {
+    if (!this.options.bridge.switchAgent) return "unsupported";
+    try {
+      await this.options.bridge.switchAgent(sessionId, agent);
+      return "ok";
+    } catch (error) {
+      this.options.logger.warn("session agent switch failed", {
+        sessionId,
+        scope,
+        agent,
+        error: toErrorMessage(error),
+      });
+      return "failed";
+    }
+  }
+
   private async syncModel(
     sessionId: string,
     model: { providerID: string; modelID: string },
-  ): Promise<void> {
-    if (!this.options.bridge.switchModel) return;
+    scope: string,
+  ): Promise<"ok" | "unsupported" | "failed"> {
+    if (!this.options.bridge.switchModel) return "unsupported";
     try {
       await this.options.bridge.switchModel(sessionId, model);
+      return "ok";
     } catch (error) {
       this.options.logger.warn("session model switch failed; reusing old model", {
         sessionId,
+        scope,
         model,
+        error: toErrorMessage(error),
+      });
+      return "failed";
+    }
+  }
+
+  private async withLock<T>(
+    locks: Map<string, Promise<T>>,
+    key: string,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    const inflight = locks.get(key);
+    if (inflight) return inflight;
+    const promise = run();
+    locks.set(key, promise);
+    try {
+      return await promise;
+    } finally {
+      if (locks.get(key) === promise) locks.delete(key);
+    }
+  }
+
+  private async retireSession(record: SessionRecord, reason: string): Promise<void> {
+    if (record.chatId) {
+      try {
+        await this.options.unlinkTaskSession?.({
+          chatId: record.chatId,
+          sessionId: record.sessionId,
+        });
+      } catch (error) {
+        this.options.logger.warn("failed to unlink replaced session", {
+          sessionId: record.sessionId,
+          reason,
+          error: toErrorMessage(error),
+        });
+      }
+    }
+    try {
+      if (!this.options.bridge.archiveSession) {
+        this.options.logger.warn("replaced session could not be archived", {
+          sessionId: record.sessionId,
+          reason,
+        });
+        return;
+      }
+      await this.options.bridge.archiveSession(record.sessionId, record.directory);
+    } catch (error) {
+      this.options.logger.warn("failed to archive replaced session", {
+        sessionId: record.sessionId,
+        reason,
         error: toErrorMessage(error),
       });
     }
@@ -159,47 +246,46 @@ export class SessionManager {
     conversationId?: string,
   ): Promise<string> {
     const key = this.sessionKey("coordinator", platform, chatId, conversationId);
-    const existing = this.options.sessions.get(key);
-    if (existing) {
-      const alive = await this.probeSession(existing.sessionId, existing.directory);
-      if (alive === "unsupported" || alive === "unknown" || (alive && !alive.timeArchived)) {
-        const desiredPermissionKey = this.permissionKey(this.options.readOnlyPermission);
-        let permissionOk = true;
-        if (existing.permissionKey !== desiredPermissionKey) {
-          const result = await this.syncPermission(
-            existing.sessionId,
-            this.options.readOnlyPermission,
-            existing.directory,
-            "coordinator",
-          );
-          if (result === "failed") {
-            permissionOk = false;
-          } else if (result === "ok") {
-            this.options.sessions.set(key, existing.sessionId, existing.directory, {
-              kind: "coordinator",
-              chatId,
-              ...(conversationId ? { conversationId } : {}),
-              permissionKey: desiredPermissionKey,
-            });
-            await this.options.sessions.flush();
+    return this.withLock(this.coordinatorLocks, key, async () => {
+      const existing = this.options.sessions.get(key);
+      let replaced: SessionRecord | undefined;
+      if (existing) {
+        const alive = await this.probeSession(existing.sessionId, existing.directory);
+        if (alive === "unsupported" || alive === "unknown" || (alive && !alive.timeArchived)) {
+          const desiredPermissionKey = this.permissionKey(this.options.readOnlyPermission);
+          let permissionOk = true;
+          if (existing.permissionKey !== desiredPermissionKey) {
+            const result = await this.syncPermission(
+              existing.sessionId,
+              this.options.readOnlyPermission,
+              existing.directory,
+              "coordinator",
+            );
+            if (result === "failed") {
+              permissionOk = false;
+            } else if (result === "ok") {
+              this.options.sessions.set(key, existing.sessionId, existing.directory, {
+                kind: "coordinator",
+                chatId,
+                ...(conversationId ? { conversationId } : {}),
+                permissionKey: desiredPermissionKey,
+              });
+              await this.options.sessions.flush();
+            }
           }
+          if (permissionOk) return existing.sessionId;
+          replaced = existing;
+          this.options.logger.warn("coordinator permission sync failed; recreating session", {
+            sessionId: existing.sessionId,
+          });
+        } else {
+          this.options.logger.warn("session probe reported unavailable; keeping mapping", {
+            sessionId: existing.sessionId,
+            archived: Boolean(alive?.timeArchived),
+          });
+          return existing.sessionId;
         }
-        if (permissionOk) return existing.sessionId;
-        this.options.logger.warn("coordinator permission sync failed; recreating session", {
-          sessionId: existing.sessionId,
-        });
-        this.options.sessions.delete(key);
-      } else {
-        this.options.logger.warn("session probe reported unavailable; keeping mapping", {
-          sessionId: existing.sessionId,
-          archived: Boolean(alive?.timeArchived),
-        });
-        return existing.sessionId;
       }
-    }
-    const inflight = this.coordinatorLocks.get(key);
-    if (inflight) return inflight;
-    const promise = (async () => {
       const sessionId = await this.options.bridge.createSession({
         directory,
         title,
@@ -216,15 +302,10 @@ export class SessionManager {
         createdAt: Date.now(),
       });
       await this.options.sessions.flush();
+      if (replaced) await this.retireSession(replaced, "coordinator_permission_sync_failed");
       this.options.logger.info("coordinator session ready", { sessionId, chatId, directory });
       return sessionId;
-    })();
-    this.coordinatorLocks.set(key, promise);
-    try {
-      return await promise;
-    } finally {
-      this.coordinatorLocks.delete(key);
-    }
+    });
   }
 
   async createGroupSession(
@@ -235,61 +316,65 @@ export class SessionManager {
     title?: string,
   ): Promise<string> {
     const key = this.sessionKey("group", platform, chatId, conversationId);
-    const existing = this.options.sessions.get(key);
-    if (existing) {
-      const alive = await this.probeSession(existing.sessionId, existing.directory);
-      if (alive === "unsupported" || alive === "unknown" || (alive && !alive.timeArchived)) {
-        const desiredPermissionKey = this.permissionKey(this.options.readOnlyPermission);
-        let permissionOk = true;
-        if (existing.permissionKey !== desiredPermissionKey) {
-          const result = await this.syncPermission(
-            existing.sessionId,
-            this.options.readOnlyPermission,
-            existing.directory,
-            "group",
-          );
-          if (result === "failed") {
-            permissionOk = false;
-          } else if (result === "ok") {
-            this.options.sessions.set(key, existing.sessionId, existing.directory, {
-              kind: "group",
-              chatId,
-              ...(conversationId ? { conversationId } : {}),
-              permissionKey: desiredPermissionKey,
-            });
-            await this.options.sessions.flush();
+    return this.withLock(this.groupLocks, key, async () => {
+      const existing = this.options.sessions.get(key);
+      let replaced: SessionRecord | undefined;
+      if (existing) {
+        const alive = await this.probeSession(existing.sessionId, existing.directory);
+        if (alive === "unsupported" || alive === "unknown" || (alive && !alive.timeArchived)) {
+          const desiredPermissionKey = this.permissionKey(this.options.readOnlyPermission);
+          let permissionOk = true;
+          if (existing.permissionKey !== desiredPermissionKey) {
+            const result = await this.syncPermission(
+              existing.sessionId,
+              this.options.readOnlyPermission,
+              existing.directory,
+              "group",
+            );
+            if (result === "failed") {
+              permissionOk = false;
+            } else if (result === "ok") {
+              this.options.sessions.set(key, existing.sessionId, existing.directory, {
+                kind: "group",
+                chatId,
+                ...(conversationId ? { conversationId } : {}),
+                permissionKey: desiredPermissionKey,
+              });
+              await this.options.sessions.flush();
+            }
           }
+          if (permissionOk) return existing.sessionId;
+          replaced = existing;
+          this.options.logger.warn("group permission sync failed; recreating session", {
+            sessionId: existing.sessionId,
+          });
+        } else {
+          this.options.logger.warn("session probe reported unavailable; keeping mapping", {
+            sessionId: existing.sessionId,
+            archived: Boolean(alive?.timeArchived),
+          });
+          return existing.sessionId;
         }
-        if (permissionOk) return existing.sessionId;
-        this.options.logger.warn("group permission sync failed; recreating session", {
-          sessionId: existing.sessionId,
-        });
-        this.options.sessions.delete(key);
-      } else {
-        this.options.logger.warn("session probe reported unavailable; keeping mapping", {
-          sessionId: existing.sessionId,
-          archived: Boolean(alive?.timeArchived),
-        });
-        return existing.sessionId;
       }
-    }
-    const sessionId = await this.options.bridge.createSession({
-      directory,
-      title: title ?? `${this.options.config.opencode.sessionTitlePrefix}:group:${chatId}`,
-      permission: this.options.readOnlyPermission,
-      ...(this.options.config.opencode.agent
-        ? { agent: this.options.config.opencode.agent }
-        : {}),
+      const sessionId = await this.options.bridge.createSession({
+        directory,
+        title: title ?? `${this.options.config.opencode.sessionTitlePrefix}:group:${chatId}`,
+        permission: this.options.readOnlyPermission,
+        ...(this.options.config.opencode.agent
+          ? { agent: this.options.config.opencode.agent }
+          : {}),
+      });
+      this.options.sessions.set(key, sessionId, directory, {
+        kind: "group",
+        chatId,
+        ...(conversationId ? { conversationId } : {}),
+        permissionKey: this.permissionKey(this.options.readOnlyPermission),
+        createdAt: Date.now(),
+      });
+      await this.options.sessions.flush();
+      if (replaced) await this.retireSession(replaced, "group_permission_sync_failed");
+      return sessionId;
     });
-    this.options.sessions.set(key, sessionId, directory, {
-      kind: "group",
-      chatId,
-      ...(conversationId ? { conversationId } : {}),
-      permissionKey: this.permissionKey(this.options.readOnlyPermission),
-      createdAt: Date.now(),
-    });
-    await this.options.sessions.flush();
-    return sessionId;
   }
 
   private workerKey(input: WorkerInput): string {
@@ -298,31 +383,40 @@ export class SessionManager {
 
   async createWorkerSession(input: WorkerInput): Promise<string> {
     const key = this.workerKey(input);
+    const roleAgent =
+      input.agent ??
+      (input.role === "analysis"
+        ? this.options.config.subagents.analyst
+        : input.role === "review"
+          ? this.options.config.subagents.reviewer
+          : undefined);
+    const desiredPermissionKey = input.permission
+      ? this.permissionKey(input.permission)
+      : undefined;
+    const desiredModelKey = input.model ? this.modelKey(input.model) : undefined;
     const existing = this.options.sessions.get(key);
+    let replaced: SessionRecord | undefined;
+
     if (existing && existing.directory === input.directory) {
       const alive = await this.probeSession(existing.sessionId, existing.directory);
       if (alive === "unsupported" || alive === "unknown" || (alive && !alive.timeArchived)) {
-        const desiredAgent =
-          input.agent ??
-          (input.role === "analysis"
-            ? this.options.config.subagents.analyst
-            : input.role === "review"
-              ? this.options.config.subagents.reviewer
-              : undefined);
-        if (desiredAgent && this.options.bridge.switchAgent) {
-          try {
-            await this.options.bridge.switchAgent(existing.sessionId, desiredAgent);
-          } catch (error) {
-            this.options.logger.warn("session agent switch failed; reusing old agent", {
-              sessionId: existing.sessionId,
-              agent: desiredAgent,
-              error: toErrorMessage(error),
+        let agentOk = true;
+        if (roleAgent && existing.agentKey !== roleAgent) {
+          const result = await this.syncAgent(existing.sessionId, roleAgent, `worker:${input.role}`);
+          if (result === "failed") {
+            agentOk = false;
+          } else if (result === "ok") {
+            this.options.sessions.set(key, existing.sessionId, existing.directory, {
+              kind: "worker",
+              chatId: input.chatId,
+              ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+              ...(input.taskId ? { taskId: input.taskId } : {}),
+              agentKey: roleAgent,
             });
+            await this.options.sessions.flush();
           }
         }
-        const desiredPermissionKey = input.permission
-          ? this.permissionKey(input.permission)
-          : undefined;
+
         let permissionOk = true;
         if (
           input.permission &&
@@ -348,8 +442,25 @@ export class SessionManager {
             await this.options.sessions.flush();
           }
         }
-        if (permissionOk) {
-          if (input.model) await this.syncModel(existing.sessionId, input.model);
+
+        if (agentOk && permissionOk) {
+          if (input.model && desiredModelKey && existing.modelKey !== desiredModelKey) {
+            const result = await this.syncModel(
+              existing.sessionId,
+              input.model,
+              `worker:${input.role}`,
+            );
+            if (result === "ok") {
+              this.options.sessions.set(key, existing.sessionId, existing.directory, {
+                kind: "worker",
+                chatId: input.chatId,
+                ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+                ...(input.taskId ? { taskId: input.taskId } : {}),
+                modelKey: desiredModelKey,
+              });
+              await this.options.sessions.flush();
+            }
+          }
           if (input.taskId) {
             await this.options.linkTaskSession?.({
               chatId: input.chatId,
@@ -361,11 +472,20 @@ export class SessionManager {
           await input.onSession?.(existing.sessionId);
           return existing.sessionId;
         }
-        this.options.logger.warn("worker permission sync failed; recreating session", {
-          sessionId: existing.sessionId,
-          role: input.role,
-        });
-        this.options.sessions.delete(key);
+
+        replaced = existing;
+        if (!permissionOk) {
+          this.options.logger.warn("worker permission sync failed; recreating session", {
+            sessionId: existing.sessionId,
+            role: input.role,
+          });
+        }
+        if (!agentOk) {
+          this.options.logger.warn("worker agent sync failed; recreating session", {
+            sessionId: existing.sessionId,
+            role: input.role,
+          });
+        }
       } else {
         this.options.logger.warn("session probe reported unavailable; keeping mapping", {
           sessionId: existing.sessionId,
@@ -382,8 +502,10 @@ export class SessionManager {
         await input.onSession?.(existing.sessionId);
         return existing.sessionId;
       }
+    } else if (existing) {
+      replaced = existing;
     }
-    if (existing) this.options.sessions.delete(key);
+
     const coordinator = await this.coordinatorSession(
       input.platform,
       input.chatId,
@@ -391,13 +513,6 @@ export class SessionManager {
       `${this.options.config.opencode.sessionTitlePrefix}:chat:${input.chatId}`,
       input.conversationId,
     );
-    const roleAgent =
-      input.agent ??
-      (input.role === "analysis"
-        ? this.options.config.subagents.analyst
-        : input.role === "review"
-          ? this.options.config.subagents.reviewer
-          : undefined);
     const sessionId = await this.options.bridge.createSession({
       directory: input.directory,
       title: input.web ? `${input.title}:web` : input.title,
@@ -411,9 +526,9 @@ export class SessionManager {
       chatId: input.chatId,
       ...(input.conversationId ? { conversationId: input.conversationId } : {}),
       ...(input.taskId ? { taskId: input.taskId } : {}),
-      ...(input.permission
-        ? { permissionKey: this.permissionKey(input.permission) }
-        : {}),
+      ...(desiredPermissionKey ? { permissionKey: desiredPermissionKey } : {}),
+      ...(roleAgent ? { agentKey: roleAgent } : {}),
+      ...(desiredModelKey ? { modelKey: desiredModelKey } : {}),
       createdAt: Date.now(),
     });
     await this.options.sessions.flush();
@@ -426,6 +541,7 @@ export class SessionManager {
       });
     }
     await input.onSession?.(sessionId);
+    if (replaced) await this.retireSession(replaced, "worker_session_replaced");
     return sessionId;
   }
 
