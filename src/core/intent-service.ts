@@ -88,11 +88,9 @@ export class IntentService {
       });
     }
     return {
-      action: /(先不改|暂缓|暂不|先停|停止|别改|不要改|不改了|先别|后续再|等前场|待前场|不用管|不用处理|不用回复|忽略|跳过|测试数据|不是我们的任务|不需要做|\bignore\b|\bskip\b|\bcancel\b|\bstop\b|\bhold\b|never mind|no need|don.t bother|do not bother|not our task|test data|leave it|drop it)/i.test(message.text)
-        ? "hold"
-        : "task",
-      confidence: 0.3,
-      reason: "llm unavailable; local fallback",
+      action: "chat",
+      confidence: 0.2,
+      reason: "llm unavailable; no local instruction fallback",
     };
   }
 

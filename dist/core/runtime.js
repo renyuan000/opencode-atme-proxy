@@ -2884,7 +2884,7 @@ export class ProxyRuntime {
     asksForAnalysis(text) {
         if (/(暂不|不用|不需要|先不|不要|无需|别).{0,12}(分析|开发|修改)/.test(text))
             return false;
-        return /(分析|解析|看一下|看看|检查|查一下|排查|定位|怎么做|怎么改|开发|修改|\banaly[sz]e\b|\bcheck\b|\binvestigate\b|\bfix\b|\bdevelop\b|\bmodify\b)/i.test(text);
+        return /(分析|解析|看一下|看看|检查|查一下|排查|定位|怎么做|怎么改|开发|修改)/.test(text);
     }
     async handleTaskSupplement(message) {
         if (message.text.trim().startsWith("/"))
@@ -2893,7 +2893,7 @@ export class ProxyRuntime {
             return false;
         if (this.isMentionBot(message) || this.isMentionMe(message))
             return false;
-        if (/(清理|归档|删除|标记完成|完事|已完成|任务完成|\bclean(?:up)?\b|\barchive\b|\bdelete\b|\bremove\b|\bdone\b|\bcomplete(?:d)?\b|\bcancel\b)/i.test(message.text)) {
+        if (/(清理|归档|删除|标记完成|完事|已完成|任务完成)/.test(message.text)) {
             return false;
         }
         const replyTo = message.replyToMessageId;
@@ -2939,7 +2939,7 @@ export class ProxyRuntime {
         }
         if (!task && replyTo) {
             const tombstone = this.taskLinks.findTombstoneByMessageAny(replyTo);
-            const wantsRestore = /(恢复|重新打开|重开|继续这个任务|接着这个任务|\brestore\b|\breopen\b|\bresume\b|continue this task)/i.test(message.text);
+            const wantsRestore = /(恢复|重新打开|重开|继续这个任务|接着这个任务)/.test(message.text);
             if (tombstone && wantsRestore)
                 task = await this.restoreTombstone(tombstone);
         }
@@ -3087,7 +3087,7 @@ export class ProxyRuntime {
             return false;
         if (this.isMentionBot(message) || this.isMentionMe(message))
             return false;
-        if (/(清理|归档|删除|标记完成|完事|已完成|任务完成|\bclean(?:up)?\b|\barchive\b|\bdelete\b|\bremove\b|\bdone\b|\bcomplete(?:d)?\b|\bcancel\b)/i.test(message.text))
+        if (/(清理|归档|删除|标记完成|完事|已完成|任务完成)/.test(message.text))
             return false;
         const now = Date.now();
         const keyPrefix = `${message.platform}:${message.chat.id}`;
