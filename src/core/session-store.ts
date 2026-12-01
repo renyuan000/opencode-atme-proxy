@@ -23,7 +23,7 @@ interface SessionFile {
 }
 
 function normalizeSessionKey(key: string): string {
-  return key.replace(/:p[0-9a-f]+$/i, "");
+  return key.replace(/:p[0-9a-f]+(?=(?::|$))/gi, "");
 }
 
 export class SessionStore {

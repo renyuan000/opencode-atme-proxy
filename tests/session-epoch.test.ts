@@ -100,6 +100,7 @@ test("session store migrates permission-fingerprinted keys", async () => {
     const store = new SessionStore(file);
     await store.load();
     assert.equal(store.get("group:feishu:chat:e2")?.sessionId, "old-group");
+    assert.equal(store.get("group:feishu:chat:e2:web")?.sessionId, undefined);
     await store.flush();
     const reloaded = new SessionStore(file);
     await reloaded.load();
