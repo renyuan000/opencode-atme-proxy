@@ -3017,9 +3017,15 @@ export class ProxyRuntime {
         }
         const replyTarget = message.replyToMessageId ?? task.candidateMessageId ?? task.approvalMessageId;
         if (replyText) {
-            const sent = await this.sendOwnerReplyResult(message, replyText, replyTarget);
-            if (sent.messageId) {
-                await this.taskLinks.linkMessage(task.chatId, sent.messageId, task.id);
+            if (message.chat.kind === "group") {
+                // Owner group replies must not create a visible bot reply in the group.
+                await this.sendToOwner(replyText, message.messageId);
+            }
+            else {
+                const sent = await this.sendOwnerReplyResult(message, replyText, replyTarget);
+                if (sent.messageId) {
+                    await this.taskLinks.linkMessage(task.chatId, sent.messageId, task.id);
+                }
             }
         }
         return true;
