@@ -139,11 +139,25 @@ export class ContextService {
     async analysisContext(task) {
         const { config, chatContext, memory, tasks } = this.options;
         const chatKey = `${task.platform}:${task.chatId}`;
+        const archive = this.options.archiveFor?.(task.chatId);
+        const archivedSource = archive && config.context.enabled
+            ? archive.find(task.chatId, task.messageIds ?? [])
+            : [];
         const source = config.context.enabled
-            ? chatContext.find(chatKey, task.messageIds ?? [])
+            ? archivedSource.length > 0
+                ? archivedSource
+                : chatContext.find(chatKey, task.messageIds ?? [])
+            : [];
+        const archivedRecent = archive && config.context.enabled && config.context.includeInAnalysis
+            ? archive.recent(task.chatId, 12)
             : [];
         const recent = config.context.enabled && config.context.includeInAnalysis
-            ? chatContext.recent(chatKey, 12)
+            ? archivedRecent.length > 0
+                ? archivedRecent
+                : chatContext.recent(chatKey, 12)
+            : [];
+        const replyChain = archive && task.messageIds[0]
+            ? archive.replyChain(task.chatId, task.messageIds[0], 5)
             : [];
         const records = (config.memory.enabled
             ? memory.query({
@@ -154,7 +168,11 @@ export class ContextService {
             })
             : []).filter((record) => !record.key.startsWith(`task:${task.id}`));
         const format = (record) => `${record.kind}${record.pinned ? "/pin" : ""}: ${record.key} = ${record.value}`;
-        const sourceMessages = source.map((item) => `${item.senderName ?? item.senderId}: ${truncateMiddle(item.text, 400)}`);
+        const sourceEntries = [
+            ...replyChain,
+            ...source,
+        ].filter((item, index, all) => all.findIndex((candidate) => candidate.messageId === item.messageId) === index);
+        const sourceMessages = sourceEntries.map((item) => `${item.senderName ?? item.senderId}: ${truncateMiddle(item.text, 400)}`);
         const supplements = (task.supplements ?? []).map((item) => `${item.senderName ?? item.senderId ?? "owner"}: ${truncateMiddle(item.text, 400)}`);
         const recentContext = recent.map((item) => `${item.senderName ?? item.senderId}: ${truncateMiddle(item.text, 300)}`);
         const pinned = records.filter((record) => record.pinned).map(format);

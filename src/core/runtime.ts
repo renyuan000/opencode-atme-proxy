@@ -564,6 +564,7 @@ export class ProxyRuntime {
       tasks: this.tasks as unknown as TaskStore,
       groupContext: this.groupContext as unknown as GroupContextStore,
       evidence: this.evidence as unknown as EvidenceStore,
+      archiveFor: (chatId) => this.messageArchives.forChat(chatId),
     });
     this.dispatcher = new ConcurrentDispatcher({
       concurrency: this.config.concurrency.global,
@@ -1706,6 +1707,7 @@ export class ProxyRuntime {
     await this.groupContext.load();
     await this.groupKnowledge.load();
     await this.memberProfiles.load();
+    this.backfillMessageArchives();
     await this.refreshGroupKnowledge();
     await this.evidence.prune();
     await this.ownerAccess.load();
@@ -4599,6 +4601,16 @@ export class ProxyRuntime {
       if (message.chat.kind === "group") this.archiveGroupMessage(message);
     }
     return this.scanService.handlePolledBatch(messages);
+  }
+
+  private backfillMessageArchives(): void {
+    for (const group of this.config.platforms.feishu.groups) {
+      const archive = this.messageArchives.forChat(group.chatId);
+      const messages = this.chatContext.recent(`feishu:${group.chatId}`, 50);
+      for (const message of messages) {
+        archive.appendContext(message, "feishu", group.chatId);
+      }
+    }
   }
 
   private archiveGroupMessage(message: IncomingMessage): void {

@@ -210,6 +210,7 @@ export declare class ProxyRuntime {
     private handleGroupTaskIntent;
     private handleMeMention;
     private handlePolledBatch;
+    private backfillMessageArchives;
     private archiveGroupMessage;
     private isFileRelevant;
     private handleGroupScan;

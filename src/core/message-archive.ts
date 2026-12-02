@@ -63,6 +63,47 @@ export class MessageArchive {
     `);
   }
 
+  appendContext(message: {
+    messageId: string;
+    senderId: string;
+    senderName?: string;
+    text: string;
+    at: number;
+    replyToMessageId?: string;
+    threadId?: string;
+    mentionMe: boolean;
+    mentionBot: boolean;
+    addressedTo?: string[];
+    attachments?: Array<{ kind: string; key?: string; name?: string; size?: number; mime?: string }>;
+  }, platform = "feishu", chatId?: string): void {
+    const targetChat = chatId ?? "";
+    const exists = this.db
+      .prepare("SELECT 1 FROM messages WHERE chat_id = ? AND message_id = ?")
+      .get(targetChat, message.messageId);
+    if (exists) return;
+    this.db.prepare(
+      `INSERT OR IGNORE INTO messages(
+        chat_id, message_id, platform, sender_id, sender_name, text, at,
+        reply_to_message_id, thread_id, mentions_json, addressed_to_json,
+        attachments_json, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      targetChat,
+      message.messageId,
+      platform,
+      message.senderId,
+      message.senderName ?? null,
+      message.text,
+      message.at,
+      message.replyToMessageId ?? null,
+      message.threadId ?? null,
+      JSON.stringify([]),
+      JSON.stringify(message.addressedTo ?? []),
+      JSON.stringify(message.attachments ?? []),
+      Date.now(),
+    );
+  }
+
   append(message: IncomingMessage, addressedTo: string[] = []): void {
     const exists = this.db
       .prepare("SELECT 1 FROM messages WHERE chat_id = ? AND message_id = ?")
