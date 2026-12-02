@@ -33,6 +33,8 @@ export declare class MessageIngress {
     handle(message: IncomingMessage, _chatName: string, wait?: boolean, force?: boolean): Promise<void>;
     private shouldStoreContext;
     private isMediaMessage;
+    private contextGroupIdFor;
+    private otherMentionIds;
     private isMentionMe;
     private isMentionBot;
 }
