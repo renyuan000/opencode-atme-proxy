@@ -274,11 +274,12 @@ export class TaskService {
     if (/(清理|归档|删除|标记完成|完事|已完成|任务完成)/.test(text)) {
       return task.state;
     }
-    if (task.supplements?.some((item) => item.messageId === message.messageId)) {
-      return task.state;
+    const latest = (await this.options.tasks.get(task.id)) ?? task;
+    if (latest.supplements?.some((item) => item.messageId === message.messageId)) {
+      return latest.state;
     }
-    task.supplements = [
-      ...(task.supplements ?? []),
+    latest.supplements = [
+      ...(latest.supplements ?? []),
       {
         messageId: message.messageId,
         text,
@@ -287,8 +288,9 @@ export class TaskService {
         createdAt: message.createdAt,
       },
     ];
-    task.updatedAt = Date.now();
-    await this.options.tasks.save(task);
+    latest.updatedAt = Date.now();
+    await this.options.tasks.save(latest);
+    Object.assign(task, latest);
     await this.options.audit.append({
       actor: { system: true },
       action: "task_supplement",
@@ -296,12 +298,12 @@ export class TaskService {
       details: { messageId: message.messageId },
     });
     await this.options.publishTaskEvent?.({
-      chatId: task.chatId,
-      taskId: task.id,
+      chatId: latest.chatId,
+      taskId: latest.id,
       type: "task.supplement",
       payload: { messageId: message.messageId },
     });
-    return task.state;
+    return latest.state;
   }
 
   async ensureTask(
