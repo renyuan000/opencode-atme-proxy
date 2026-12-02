@@ -3230,11 +3230,11 @@ export class ProxyRuntime {
         {
           role: "system",
           content: [
-            "判断 owner 私聊的新消息是否延续上一轮上下文。",
-            "如果还是同一件事、同一任务、同一群/项目，或是在补充上一条，返回 related=true。",
-            "如果明确换了话题、换了群/项目，或只是新的独立请求，返回 related=false, topic_switch=true。",
-            "不确定时倾向 related=true。",
-            '只输出严格 JSON：{"related":true|false,"topic_switch":true|false,"reason":"..."}',
+            "判断 owner 私聊的新消息是否是在直接回答或补充上一条任务/问题。",
+            "只有当前消息明确补充同一任务、回答卡片里的待确认问题、或纠正同一任务的结论，才返回 related=true。",
+            "如果是新的问题、新的 bug、新的任务、新的群/项目、新的独立请求，返回 related=false, topic_switch=true。",
+            "无法确定时返回 related=false，不要硬绑定到旧任务。",
+            '只输出严格 JSON：{"related":true|false,"topic_switch":true|false,"confidence":0-1,"reason":"..."}',
           ].join("\n"),
         },
         {
@@ -3246,13 +3246,17 @@ export class ProxyRuntime {
         },
       ], controller.signal);
       const parsed = parseJsonLoose(completion.text) as Record<string, unknown>;
-      return parsed?.related !== false && parsed?.topic_switch !== true;
+      return (
+        parsed?.related === true &&
+        parsed?.topic_switch !== true &&
+        Number(parsed?.confidence ?? 0) >= 0.7
+      );
     } catch (error) {
-      this.logger.warn("dm anchor relation check failed; defaulting to continue", {
+      this.logger.warn("dm anchor relation check failed; not binding to task", {
         messageId: message.messageId,
         error: toErrorMessage(error),
       });
-      return true;
+      return false;
     } finally {
       clearTimeout(timer);
     }
@@ -3389,6 +3393,8 @@ export class ProxyRuntime {
     )?.name ?? "未知群";
     const taskLine = `任务：${task.title}`;
     const contextLine = `任务ID：${task.id}\n群：${group}`;
+    const sourceLine = `补充内容：「${truncate(message.text.replace(/\s+/g, " "), 160)}」`;
+    const targetLine = replyTo ? `回复目标：${replyTo}` : `关联方式：当前任务锚点`;
     const canAnalyze = task.actionability === "task";
     let replyText: string;
     if (state === "candidate" && this.asksForAnalysis(message.text) && canAnalyze) {
@@ -3403,7 +3409,7 @@ export class ProxyRuntime {
           error: toErrorMessage(error),
         });
       });
-      replyText = `已开始分析\n${taskLine}\n${contextLine}`;
+      replyText = `已开始分析\n${taskLine}\n${contextLine}\n${sourceLine}\n${targetLine}`;
     } else if (canAnalyze && (state === "awaiting_approval" || state === "needs_info" || state === "failed" || state === "expired")) {
       this.pending.deleteForTask(task.id);
       await this.pending.flush();
@@ -3416,20 +3422,20 @@ export class ProxyRuntime {
           error: toErrorMessage(error),
         });
       });
-      replyText = `补充已收到，正在重新分析\n${taskLine}\n${contextLine}`;
+      replyText = `已记录为补充并重新分析\n${taskLine}\n${contextLine}\n${sourceLine}\n${targetLine}`;
     } else if (state === "analyzing") {
       task.analysisPendingAt = Date.now();
       task.updatedAt = Date.now();
       await this.tasks.save(task);
       replyText = "";
     } else if (state === "executing") {
-      replyText = `补充已记录；当前执行不会中途改变\n${taskLine}\n${contextLine}`;
+      replyText = `已记录补充；当前执行不会中途改变\n${taskLine}\n${contextLine}\n${sourceLine}\n${targetLine}`;
     } else if (state === "candidate") {
-      replyText = `未启动分析：这是候选任务，需要你明确确认。\n回复 /分析 ${task.id} 或点击「开始分析」按钮。\n${taskLine}\n${contextLine}`;
+      replyText = `未启动分析：这是候选任务，需要你明确确认。\n回复 /分析 ${task.id} 或点击「开始分析」按钮。\n${taskLine}\n${contextLine}\n${sourceLine}\n${targetLine}`;
     } else if (!canAnalyze && ["awaiting_approval", "needs_info", "failed", "expired"].includes(state)) {
-      replyText = `补充已记录；这是代答/问答任务，不会转成开发分析。\n${taskLine}\n${contextLine}`;
+      replyText = `已记录补充；这是代答/问答任务，不会转成开发分析。\n${taskLine}\n${contextLine}\n${sourceLine}\n${targetLine}`;
     } else {
-      replyText = `补充已收到\n${taskLine}\n${contextLine}`;
+      replyText = `已记录补充\n${taskLine}\n${contextLine}\n${sourceLine}\n${targetLine}`;
     }
     const replyTarget =
       message.replyToMessageId ?? task.candidateMessageId ?? task.approvalMessageId;
