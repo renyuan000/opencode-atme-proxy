@@ -65,6 +65,8 @@ export declare class ScanService {
     private chatLink;
     private resolveMessageLink;
     private resolveSenderLabel;
+    private isImageOnly;
+    private rememberImageContext;
     private otherMentionIds;
     private addressedContextGroups;
     private addressedContextForRealtime;

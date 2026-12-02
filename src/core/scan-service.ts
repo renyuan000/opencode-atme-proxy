@@ -425,6 +425,11 @@ export class ScanService {
     if (message.sender.id === this.options.ownerOpenId()) return;
     const enriched = await this.enrichFile(message, true);
     if (await this.skipIrrelevantFile(message, enriched.text)) return;
+    if (this.isImageOnly(enriched)) {
+      await this.rememberImageContext(enriched);
+      await this.options.markProcessed(message);
+      return;
+    }
     const addressed = this.addressedContextForRealtime(enriched);
     if (addressed) {
       this.options.logger.info("skipped message in addressed context", {
@@ -487,6 +492,11 @@ export class ScanService {
     const accepted: IncomingMessage[] = [];
     for (const message of enrichedAll) {
       if (await this.skipIrrelevantFile(message, message.text)) continue;
+      if (this.isImageOnly(message)) {
+        await this.rememberImageContext(message);
+        await this.options.markProcessed(message);
+        continue;
+      }
       const context = addressedGroups.get(message.messageId);
       if (context) {
         this.options.logger.info("skipped message in addressed context", {
@@ -794,6 +804,41 @@ export class ScanService {
       // keep id as last resort
     }
     return "成员";
+  }
+
+  private isImageOnly(message: IncomingMessage): boolean {
+    const images = (message.attachments ?? []).filter((item) => item.kind === "image");
+    if (images.length === 0) return false;
+    const text = message.text
+      .replace(/\[图片[^\]]*\]/gu, " ")
+      .replace(/\[图片 OCR[^\]]*\][\s\S]*$/u, " ")
+      .replace(/\s+/g, "")
+      .trim();
+    return text.length === 0;
+  }
+
+  private async rememberImageContext(message: IncomingMessage): Promise<void> {
+    this.options.chatContext.append(
+      `${message.platform}:${message.chat.id}`,
+      {
+        messageId: message.messageId,
+        senderId: message.sender.id,
+        ...(message.sender.displayName ? { senderName: message.sender.displayName } : {}),
+        text: message.text,
+        at: message.createdAt,
+        ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
+        ...(message.threadId ? { threadId: message.threadId } : {}),
+        mentionMe: false,
+        mentionBot: false,
+        ...(message.attachments ? { attachments: message.attachments } : {}),
+        origin: "media_placeholder",
+      },
+      {
+        platform: message.platform,
+        chatId: message.chat.id,
+        ...(message.chat.name ? { chatName: message.chat.name } : {}),
+      },
+    );
   }
 
   private otherMentionIds(message: IncomingMessage): string[] {
