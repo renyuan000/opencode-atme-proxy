@@ -69,7 +69,6 @@ export declare class ScanService {
     private otherMentionIds;
     private addressedContextGroups;
     private addressedContextForRealtime;
-    private mightRelateToOwner;
     private decideAddressedContinuation;
     private rememberAddressedContext;
     private isAddressedToOthers;

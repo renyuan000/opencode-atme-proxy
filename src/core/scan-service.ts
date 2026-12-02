@@ -8,9 +8,9 @@ import { extractDocumentText } from "./document.js";
 import type { LlmClient, RelevanceService } from "./relevance.js";
 import type { TaskService } from "./task-service.js";
 import type { Classification, IncomingMessage, NotificationView } from "./types.js";
-import { formatLocalTime, readJsonFile, toErrorMessage, truncate, writeJsonAtomic } from "./util.js";
+import { formatLocalTime, isLowValueMessage, readJsonFile, toErrorMessage, truncate, writeJsonAtomic } from "./util.js";
 import { describeFilterFailure, type FilterFailure } from "./filter-error.js";
-import { prefilterMessage } from "./prefilter.js";
+
 
 export interface ScanServiceOptions {
   config: AppConfig;
@@ -839,7 +839,7 @@ export class ScanService {
         continue;
       }
       if (!active) continue;
-      if (this.mightRelateToOwner(message)) {
+      if (!isLowValueMessage(message.text)) {
         if (!(await this.decideAddressedContinuation(message, active.messages))) {
           active = undefined;
           continue;
@@ -864,7 +864,7 @@ export class ScanService {
       .get(`${message.platform}:${message.chat.id}`)
       ?.messages.find((item) => item.messageId === message.messageId);
     if (!stored?.contextGroupId) return undefined;
-    if (!this.mightRelateToOwner(message)) {
+    if (isLowValueMessage(message.text)) {
       return { groupId: stored.contextGroupId, addressedTo: stored.addressedTo ?? [] };
     }
     const context = this.options.chatContext
@@ -884,28 +884,6 @@ export class ScanService {
     }));
     if (!(await this.decideAddressedContinuation(message, previous))) return undefined;
     return { groupId: stored.contextGroupId, addressedTo: stored.addressedTo ?? [] };
-  }
-
-  private mightRelateToOwner(message: IncomingMessage): boolean {
-    const group = this.options.config.platforms.feishu.groups.find(
-      (item) => item.chatId === message.chat.id,
-    );
-    const project = group?.project;
-    const result = prefilterMessage(message, {
-      ...(this.options.ownerOpenId() ? { ownerId: this.options.ownerOpenId() } : {}),
-      ...(this.options.config.platforms.feishu.botOpenId
-        ? { botId: this.options.config.platforms.feishu.botOpenId }
-        : {}),
-      ...(group?.ownerFocus?.keywords ? { ownerKeywords: group.ownerFocus.keywords } : {}),
-      ...(group?.ownerFocus?.summary ? { ownerDirection: group.ownerFocus.summary } : {}),
-      ...(project
-        ? {
-            coreProjects: [...(project.primary ?? []), ...(project.core ?? [])].filter(Boolean),
-            referenceProjects: [...(project.reference ?? []), ...(project.secondary ?? [])].filter(Boolean),
-          }
-        : {}),
-    });
-    return result.coreHits.length > 0 || /task_[a-f0-9]{6,}/i.test(message.text);
   }
 
   private async decideAddressedContinuation(
