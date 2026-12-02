@@ -5743,7 +5743,6 @@ function createFilterClient(options: RuntimeOptions, logger: Logger): LlmClient 
         bridge: options.bridge,
         directory,
         titlePrefix: config.opencode.sessionTitlePrefix,
-        ...(config.opencode.analysisAgent ? { agent: config.opencode.analysisAgent } : {}),
         ...(model ? { model } : {}),
         timeoutMs,
         logger: logger.child(scope),
