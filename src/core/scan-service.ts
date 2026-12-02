@@ -866,9 +866,22 @@ export class ScanService {
     const result = new Map<string, { groupId: string; addressedTo: string[] }>();
     const ownerId = this.options.ownerOpenId();
     const botId = this.options.config.platforms.feishu.botOpenId;
+    const first = messages[0];
+    const previous = first
+      ? this.options.chatContext
+          .recent(`${first.platform}:${first.chat.id}`, 12)
+          .at(-1)
+      : undefined;
     let active:
       | { groupId: string; addressedTo: string[]; messages: IncomingMessage[] }
-      | undefined;
+      | undefined =
+      previous?.contextGroupId
+        ? {
+            groupId: previous.contextGroupId,
+            addressedTo: previous.addressedTo ?? [],
+            messages: [],
+          }
+        : undefined;
     for (const message of [...messages].sort((a, b) => a.createdAt - b.createdAt)) {
       const ids = message.mentions.map((mention) => mention.id);
       const mentionedOwner = Boolean(ownerId && ids.includes(ownerId));
