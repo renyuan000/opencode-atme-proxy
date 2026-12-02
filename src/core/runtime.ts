@@ -297,6 +297,7 @@ export class ProxyRuntime {
   private readonly sendLimiter: TokenBucket;
   private readonly relevance: RelevanceService;
   private readonly llm: LlmClient;
+  private readonly coreLlm: LlmClient;
   private readonly replyOptions: ReplyStyleOptions;
   private readonly activeMessageIds = new Set<string>();
   private readonly readOnlyPermission: typeof READ_ONLY_PERMISSION;
@@ -662,10 +663,12 @@ export class ProxyRuntime {
       ],
       exclude: this.config.filter.profile.excludeKeywords,
     };
-    const llm = options.llm ?? createFilterClient(options, this.logger);
-    this.llm = llm;
+    const filterLlm = options.llm ?? createFilterClient(options, this.logger);
+    const coreLlm = options.llm ?? createCoreClient(options, this.logger);
+    this.llm = filterLlm;
+    this.coreLlm = coreLlm;
     this.taskAdmin = new TaskAdminService({
-      llm,
+      llm: coreLlm,
       groups: this.config.platforms.feishu.groups
         .filter((group) => group.enabled)
         .map((group) => group.name ?? group.chatId),
@@ -681,7 +684,7 @@ export class ProxyRuntime {
       audit: this.audit as unknown as AuditLog,
       platform: this.options.platform,
       sendLimiter: this.sendLimiter,
-      llm,
+      llm: filterLlm,
       logger: this.logger.child("reply"),
       replyOptions: this.replyOptions,
       ...(this.config.opencode.replyModel ? { model: this.config.opencode.replyModel } : {}),
@@ -989,7 +992,7 @@ export class ProxyRuntime {
       logger: this.logger.child("poller"),
     });
     this.relevance = new RelevanceService({
-      llm,
+      llm: filterLlm,
       profile,
       keywords,
       meOpenId: this.config.platforms.feishu.me.openId,
@@ -1050,7 +1053,7 @@ export class ProxyRuntime {
     this.intentService = new IntentService({
       config: this.config,
       relevance: () => this.relevance,
-      llm,
+      llm: coreLlm,
       filterEnabled: this.filterEnabled,
       chatContext: this.chatContext as unknown as ChatContextStore,
       replyOptions: this.replyOptions,
@@ -5757,6 +5760,20 @@ function requireStateDir(config: AppConfig): string {
   const stateDir = config.app.stateDir;
   if (!stateDir) throw new Error("app.stateDir is required");
   return stateDir.startsWith("~") ? join(process.env.HOME ?? "", stateDir.slice(2)) : stateDir;
+}
+
+function createCoreClient(options: RuntimeOptions, logger: Logger): LlmClient {
+  if (options.llm) return options.llm;
+  const { config } = options.loaded;
+  const directory = config.project.worktree ?? config.repos[0]?.path ?? process.cwd();
+  return new OpenCodeLlmClient({
+    bridge: options.bridge,
+    directory,
+    titlePrefix: config.opencode.sessionTitlePrefix,
+    ...(config.analysis.model ? { model: config.analysis.model } : {}),
+    timeoutMs: Math.min(config.analysis.timeoutMs ?? 180_000, 60_000),
+    logger: logger.child("core-llm"),
+  });
 }
 
 function createFilterClient(options: RuntimeOptions, logger: Logger): LlmClient {

@@ -36,6 +36,7 @@ export declare class ProxyRuntime {
     private readonly sendLimiter;
     private readonly relevance;
     private readonly llm;
+    private readonly coreLlm;
     private readonly replyOptions;
     private readonly activeMessageIds;
     private readonly readOnlyPermission;
