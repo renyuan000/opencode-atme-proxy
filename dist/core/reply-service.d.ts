@@ -140,6 +140,7 @@ export declare class ReplyService {
     private loadMediaContext;
     private collectMediaCandidates;
     private loadFilesFrom;
+    private hasMeaningfulText;
     private loadImageText;
     private loadImageResources;
     private loadRecentHistory;

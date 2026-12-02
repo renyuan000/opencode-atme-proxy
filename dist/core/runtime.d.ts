@@ -78,6 +78,7 @@ export declare class ProxyRuntime {
     private readonly documentRefs;
     private readonly groupKnowledge;
     private readonly memberProfiles;
+    private readonly messageArchives;
     private readonly dmContext;
     private readonly jobsByGroup;
     private readonly groupLocks;
@@ -209,6 +210,7 @@ export declare class ProxyRuntime {
     private handleGroupTaskIntent;
     private handleMeMention;
     private handlePolledBatch;
+    private archiveGroupMessage;
     private isFileRelevant;
     private handleGroupScan;
     private analyzeTask;
