@@ -5,10 +5,10 @@ import type { IntentService } from "./intent-service.js";
 import type { Logger } from "./logger.js";
 import type { PlatformAdapter } from "./ports.js";
 import { extractDocumentText } from "./document.js";
-import type { LlmClient, RelevanceService } from "./relevance.js";
+import type { RelevanceService } from "./relevance.js";
 import type { TaskService } from "./task-service.js";
 import type { Classification, IncomingMessage, NotificationView } from "./types.js";
-import { formatLocalTime, isLowValueMessage, readJsonFile, toErrorMessage, truncate, writeJsonAtomic } from "./util.js";
+import { formatLocalTime, readJsonFile, toErrorMessage, truncate, writeJsonAtomic } from "./util.js";
 import { describeFilterFailure, type FilterFailure } from "./filter-error.js";
 
 
@@ -16,7 +16,6 @@ export interface ScanServiceOptions {
   config: AppConfig;
   logger: Logger;
   relevance(): RelevanceService;
-  llm: LlmClient;
   platform: PlatformAdapter;
   dispatcher: ConcurrentDispatcher;
   chatContext: ChatContextStore;
@@ -426,7 +425,7 @@ export class ScanService {
     if (message.sender.id === this.options.ownerOpenId()) return;
     const enriched = await this.enrichFile(message, true);
     if (await this.skipIrrelevantFile(message, enriched.text)) return;
-    const addressed = await this.addressedContextForRealtime(enriched);
+    const addressed = this.addressedContextForRealtime(enriched);
     if (addressed) {
       this.options.logger.info("skipped message in addressed context", {
         messageId: message.messageId,
@@ -484,7 +483,7 @@ export class ScanService {
       return;
     }
     const enrichedAll = await this.enrichFiles(messages, true);
-    const addressedGroups = await this.addressedContextGroups(enrichedAll);
+    const addressedGroups = this.addressedContextGroups(enrichedAll);
     const accepted: IncomingMessage[] = [];
     for (const message of enrichedAll) {
       if (await this.skipIrrelevantFile(message, message.text)) continue;
@@ -805,9 +804,9 @@ export class ScanService {
       .filter((id) => id && id !== ownerId && id !== botId);
   }
 
-  private async addressedContextGroups(
+  private addressedContextGroups(
     messages: IncomingMessage[],
-  ): Promise<Map<string, { groupId: string; addressedTo: string[] }>> {
+  ): Map<string, { groupId: string; addressedTo: string[] }> {
     const result = new Map<string, { groupId: string; addressedTo: string[] }>();
     const ownerId = this.options.ownerOpenId();
     const botId = this.options.config.platforms.feishu.botOpenId;
@@ -839,21 +838,15 @@ export class ScanService {
         continue;
       }
       if (!active) continue;
-      if (!isLowValueMessage(message.text)) {
-        if (!(await this.decideAddressedContinuation(message, active.messages))) {
-          active = undefined;
-          continue;
-        }
-      }
       active.messages.push(message);
       result.set(message.messageId, { groupId: active.groupId, addressedTo: active.addressedTo });
     }
     return result;
   }
 
-  private async addressedContextForRealtime(
+  private addressedContextForRealtime(
     message: IncomingMessage,
-  ): Promise<{ groupId: string; addressedTo: string[] } | undefined> {
+  ): { groupId: string; addressedTo: string[] } | undefined {
     if (this.isAddressedToOthers(message)) {
       return {
         groupId: `mention:${message.messageId}`,
@@ -864,74 +857,7 @@ export class ScanService {
       .get(`${message.platform}:${message.chat.id}`)
       ?.messages.find((item) => item.messageId === message.messageId);
     if (!stored?.contextGroupId) return undefined;
-    if (isLowValueMessage(message.text)) {
-      return { groupId: stored.contextGroupId, addressedTo: stored.addressedTo ?? [] };
-    }
-    const context = this.options.chatContext
-      .get(`${message.platform}:${message.chat.id}`)
-      ?.messages.filter((item) => item.contextGroupId === stored.contextGroupId)
-      .slice(-6) ?? [];
-    const previous = context.map((item) => ({
-      platform: message.platform,
-      messageId: item.messageId,
-      chat: message.chat,
-      sender: { platform: message.platform, id: item.senderId, ...(item.senderName ? { displayName: item.senderName } : {}) },
-      senderType: "user" as const,
-      text: item.text,
-      mentions: [],
-      createdAt: item.at,
-      rawType: "text" as const,
-    }));
-    if (!(await this.decideAddressedContinuation(message, previous))) return undefined;
     return { groupId: stored.contextGroupId, addressedTo: stored.addressedTo ?? [] };
-  }
-
-  private async decideAddressedContinuation(
-    message: IncomingMessage,
-    previous: IncomingMessage[],
-  ): Promise<boolean> {
-    const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(new Error("addressed context check timed out")),
-      8_000,
-    );
-    timer.unref?.();
-    try {
-      const completion = await this.options.llm.complete(
-        [
-          {
-            role: "system",
-            content: [
-              "判断当前消息是否延续前面 @ 其他成员的上下文。",
-              "只有话题、对象、任务或回复链明确连续时才返回 true。",
-              "如果开始新话题、新任务、新对象，或无法确定，返回 false。",
-              '只输出严格 JSON：{"same_context":true|false,"confidence":0-1,"reason":"..."}',
-            ].join("\n"),
-          },
-          {
-            role: "user",
-            content: JSON.stringify({
-              previous: previous.slice(-6).map((item) => ({
-                sender: item.sender.displayName ?? item.sender.id,
-                text: item.text,
-              })),
-              current: { sender: message.sender.displayName ?? message.sender.id, text: message.text },
-            }),
-          },
-        ],
-        controller.signal,
-      );
-      const parsed = JSON.parse(completion.text.match(/\{[\s\S]*\}/)?.[0] ?? "{}") as Record<string, unknown>;
-      return parsed.same_context === true && Number(parsed.confidence ?? 0) >= 0.7;
-    } catch (error) {
-      this.options.logger.warn("addressed context check failed; treating as new topic", {
-        messageId: message.messageId,
-        error: toErrorMessage(error),
-      });
-      return false;
-    } finally {
-      clearTimeout(timer);
-    }
   }
 
   private async rememberAddressedContext(

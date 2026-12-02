@@ -1125,7 +1125,6 @@ export class ProxyRuntime {
       logPath: resolveLogFile(this.config),
       stateDir: this.stateDir,
       relevance: () => this.relevance,
-      llm: this.llm,
       platform: this.options.platform,
       ownerOpenId: () => this.ownerOpenId(),
       dispatcher: this.dispatcher,

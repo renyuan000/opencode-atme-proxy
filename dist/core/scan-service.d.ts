@@ -4,14 +4,13 @@ import type { ConcurrentDispatcher } from "./dispatcher.js";
 import type { IntentService } from "./intent-service.js";
 import type { Logger } from "./logger.js";
 import type { PlatformAdapter } from "./ports.js";
-import type { LlmClient, RelevanceService } from "./relevance.js";
+import type { RelevanceService } from "./relevance.js";
 import type { TaskService } from "./task-service.js";
 import type { Classification, IncomingMessage, NotificationView } from "./types.js";
 export interface ScanServiceOptions {
     config: AppConfig;
     logger: Logger;
     relevance(): RelevanceService;
-    llm: LlmClient;
     platform: PlatformAdapter;
     dispatcher: ConcurrentDispatcher;
     chatContext: ChatContextStore;
@@ -69,7 +68,6 @@ export declare class ScanService {
     private otherMentionIds;
     private addressedContextGroups;
     private addressedContextForRealtime;
-    private decideAddressedContinuation;
     private rememberAddressedContext;
     private isAddressedToOthers;
     private hasMedia;
