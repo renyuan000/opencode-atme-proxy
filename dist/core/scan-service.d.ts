@@ -39,6 +39,7 @@ export declare class ScanService {
     private readonly options;
     private readonly failedFilterBatches;
     private readonly attentionBatches;
+    private readonly filterFailureNotifiedAt;
     private failedBatchesLoaded;
     private attentionBatchesLoaded;
     constructor(options: ScanServiceOptions);

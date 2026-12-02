@@ -56,6 +56,7 @@ interface AttentionBatch {
 export class ScanService {
   private readonly failedFilterBatches = new Map<string, FailedFilterBatch>();
   private readonly attentionBatches = new Map<string, AttentionBatch>();
+  private readonly filterFailureNotifiedAt = new Map<string, number>();
   private failedBatchesLoaded = false;
   private attentionBatchesLoaded = false;
 
@@ -553,7 +554,11 @@ export class ScanService {
         log,
         "可直接重试或跳过本轮。",
       ].join("\n");
-      if (this.options.sendOwnerNotification) {
+      const filterChatId = enriched[0]?.chat.id ?? "unknown";
+      const lastFailureNotice = this.filterFailureNotifiedAt.get(filterChatId) ?? 0;
+      const shouldNotifyFailure = Date.now() - lastFailureNotice >= 10 * 60_000;
+      if (shouldNotifyFailure) this.filterFailureNotifiedAt.set(filterChatId, Date.now());
+      if (this.options.sendOwnerNotification && shouldNotifyFailure) {
         const failedMessages = enriched.filter((message) => failed.includes(message.messageId));
         const failedLabels = await Promise.all(
           failedMessages.slice(0, 5).map((message) => this.resolveSenderLabel(message)),
@@ -589,8 +594,14 @@ export class ScanService {
           ],
         });
         if (!sent) await this.options.sendToApprover(text);
-      } else {
+      } else if (shouldNotifyFailure) {
         await this.options.sendToApprover(text);
+      } else {
+        this.options.logger.warn("filter failure notice suppressed by cooldown", {
+          chatId: filterChatId,
+          failed: failed.length,
+          error: failure.message,
+        });
       }
     }
     const byId = new Map(items.map((item) => [item.messageId, item]));
