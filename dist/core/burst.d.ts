@@ -13,3 +13,4 @@ export interface LateFollowupOptions {
     botOpenId?: string;
 }
 export declare function selectLateFollowups(llm: LlmClient, base: IncomingMessage, candidates: IncomingMessage[], context: IncomingMessage[], options?: LateFollowupOptions): Promise<BurstGroupResult>;
+export declare function selectMentionContext(llm: LlmClient, base: IncomingMessage, candidates: IncomingMessage[], context: IncomingMessage[], options?: LateFollowupOptions): Promise<BurstGroupResult>;

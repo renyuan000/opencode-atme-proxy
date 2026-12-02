@@ -45,7 +45,7 @@ import { prefilterMessage } from "./prefilter.js";
 import { dangerousBashRules, protectedProjectRules, protectedSourceRules } from "./safety.js";
 import { OpenCodeLlmClient } from "./opencode-llm.js";
 import { FallbackLlmClient } from "./fallback-llm.js";
-import { selectBurstExtensions, selectLateFollowups, mergeBurst } from "./burst.js";
+import { selectBurstExtensions, selectLateFollowups, selectMentionContext, mergeBurst } from "./burst.js";
 import { ProjectStore } from "./project-store.js";
 import { ChatContextStore, type ContextMessage } from "./chat-context.js";
 import { EvidenceStore } from "./evidence-store.js";
@@ -3927,33 +3927,40 @@ export class ProxyRuntime {
       createdAt: item.at,
       rawType: "text",
     });
-    const late = recent.filter(
+    const beforeBase = recent.findIndex((item) => item.at > message.createdAt);
+    const anchor = beforeBase === -1 ? recent.length : beforeBase;
+    const nearby = recent.filter((item, index) => {
+      if (knownIds.has(item.messageId)) return false;
+      const inWindow = Math.abs(index - anchor) <= 8;
+      const linked =
+        (message.replyToMessageId && item.messageId === message.replyToMessageId) ||
+        (message.threadId && item.threadId === message.threadId) ||
+        (item.replyToMessageId ? baseIds.has(item.replyToMessageId) : false);
+      return inWindow || linked;
+    });
+    const hard = nearby.filter(
       (item) =>
         item.at > message.createdAt &&
-        Date.now() - item.at <= 120_000 &&
-        !knownIds.has(item.messageId),
+        ((message.replyToMessageId && item.messageId === message.replyToMessageId) ||
+          (message.threadId && item.threadId === message.threadId) ||
+          (item.replyToMessageId ? baseIds.has(item.replyToMessageId) : false)),
     );
+    const soft = nearby.filter((item) => !hard.includes(item));
     const candidates: IncomingMessage[] = [];
     let chars = 0;
-    for (const item of late) {
+    for (const item of soft) {
       if (candidates.length >= maxMessages) break;
-      const isCandidate =
-        item.senderId === message.sender.id ||
-        item.mentionMe ||
-        item.mentionBot ||
-        (item.replyToMessageId ? baseIds.has(item.replyToMessageId) : false);
-      if (!isCandidate) continue;
       chars += item.text.length;
       if (chars > maxChars) break;
       candidates.push(toMessage(item));
     }
-    if (candidates.length === 0) return [];
-    const candidateIds = new Set(candidates.map((item) => item.messageId));
-    const context = [
-      ...recent.filter((item) => item.at <= message.createdAt).slice(-4),
-      ...late.filter((item) => !candidateIds.has(item.messageId)),
-    ];
-    const decision = await selectLateFollowups(
+    const hardMessages = hard.slice(0, maxMessages).map(toMessage);
+    if (candidates.length === 0) return hardMessages;
+    const candidateIds = new Set([...hard, ...soft.slice(0, candidates.length)].map((item) => item.messageId));
+    const context = recent
+      .filter((item) => !candidateIds.has(item.messageId))
+      .slice(-8);
+    const decision = await selectMentionContext(
       this.llm,
       message,
       candidates,
@@ -3964,18 +3971,18 @@ export class ProxyRuntime {
       },
     );
     if (decision.usedFallback) {
-      this.logger.warn("late followup linking fell back; not merging", {
+      this.logger.warn("mention context selection fell back; keeping reply chain only", {
         base: message.messageId,
         candidates: candidates.length,
       });
     }
     if (decision.rejected.length > 0) {
-      this.logger.info("late followup linking rejected unrelated messages", {
+      this.logger.info("mention context rejected unrelated messages", {
         base: message.messageId,
         rejected: decision.rejected.map((item) => item.messageId),
       });
     }
-    return decision.selected;
+    return [...hardMessages, ...decision.selected];
   }
 
   private async waitForBurst(_message: IncomingMessage, signal: AbortSignal): Promise<void> {
