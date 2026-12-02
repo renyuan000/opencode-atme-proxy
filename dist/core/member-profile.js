@@ -1,0 +1,151 @@
+import { mkdir, readdir, readFile, unlink } from "node:fs/promises";
+import { join } from "node:path";
+import { createLogger } from "./logger.js";
+import { toErrorMessage, writeJsonAtomic } from "./util.js";
+const UNSAFE = /[/\\:*?"<>|]/g;
+function safe(value, max = 48) {
+    return (value.replace(UNSAFE, "_").replace(/\s+/g, "_").trim() || "member").slice(0, max);
+}
+function clip(value, max) {
+    return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+function normalize(raw, fallback) {
+    if (!raw || typeof raw.userId !== "string" || !raw.userId)
+        return undefined;
+    return {
+        version: 1,
+        platform: typeof raw.platform === "string" ? raw.platform : fallback.platform,
+        chatId: typeof raw.chatId === "string" ? raw.chatId : fallback.chatId,
+        userId: raw.userId,
+        names: Array.isArray(raw.names)
+            ? raw.names.filter((item) => typeof item === "string").slice(-5)
+            : [],
+        summary: clip(raw.summary, 80),
+        profile: clip(raw.profile, 200),
+        description: clip(raw.description, 500),
+        roleHint: clip(raw.roleHint, 80),
+        tags: Array.isArray(raw.tags)
+            ? [...new Set(raw.tags.filter((item) => typeof item === "string"))].slice(0, 12)
+            : [],
+        confidence: typeof raw.confidence === "number" && Number.isFinite(raw.confidence)
+            ? Math.min(1, Math.max(0, raw.confidence))
+            : 0,
+        evidence: Array.isArray(raw.evidence)
+            ? raw.evidence.filter((item) => typeof item === "string").slice(-20)
+            : [],
+        updatedAt: typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt) ? raw.updatedAt : Date.now(),
+    };
+}
+export class MemberProfileStore {
+    dir;
+    platform;
+    chatId;
+    logger;
+    profiles = new Map();
+    paths = new Map();
+    constructor(dir, platform, chatId, logger) {
+        this.dir = dir;
+        this.platform = platform;
+        this.chatId = chatId;
+        this.logger = logger ?? createLogger({ scope: "member-profile" });
+    }
+    async load() {
+        await mkdir(this.dir, { recursive: true });
+        let files = [];
+        try {
+            files = (await readdir(this.dir)).filter((name) => name.endsWith(".json"));
+        }
+        catch {
+            return;
+        }
+        for (const file of files) {
+            const path = join(this.dir, file);
+            try {
+                const raw = JSON.parse(await readFile(path, "utf8"));
+                const profile = normalize(raw, {
+                    platform: this.platform,
+                    chatId: this.chatId,
+                    userId: typeof raw.userId === "string" ? raw.userId : "",
+                });
+                if (!profile)
+                    continue;
+                this.profiles.set(profile.userId, profile);
+                this.paths.set(profile.userId, path);
+            }
+            catch (error) {
+                this.logger.warn("failed to load member profile", { path, error: toErrorMessage(error) });
+            }
+        }
+    }
+    list() {
+        return [...this.profiles.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+    }
+    get(userId) {
+        return this.profiles.get(userId);
+    }
+    async update(update, evidenceIds = []) {
+        const existing = this.profiles.get(update.userId);
+        const name = update.name?.trim();
+        const next = {
+            version: 1,
+            platform: this.platform,
+            chatId: this.chatId,
+            userId: update.userId,
+            names: [...(existing?.names ?? []), ...(name ? [name] : [])].filter((item, index, all) => all.indexOf(item) === index).slice(-5),
+            summary: clip(update.summary ?? existing?.summary, 80),
+            profile: clip(update.profile ?? existing?.profile, 200),
+            description: clip(update.description ?? existing?.description, 500),
+            roleHint: clip(update.roleHint ?? existing?.roleHint, 80),
+            tags: [...new Set([...(update.tags ?? existing?.tags ?? [])])].slice(0, 12),
+            confidence: typeof update.confidence === "number"
+                ? Math.min(1, Math.max(0, update.confidence))
+                : existing?.confidence ?? 0,
+            evidence: [...new Set([...(existing?.evidence ?? []), ...evidenceIds, ...(update.evidence ?? [])])].slice(-20),
+            updatedAt: Date.now(),
+        };
+        if (!next.summary && !next.profile && !next.description)
+            return existing;
+        const nameChanged = Boolean(name && !(existing?.names ?? []).includes(name));
+        if (existing &&
+            !nameChanged &&
+            existing.summary === next.summary &&
+            existing.profile === next.profile &&
+            existing.description === next.description) {
+            return existing;
+        }
+        const filename = `${safe(next.names.at(-1) ?? name ?? next.userId)}__${safe(next.userId, 64)}.json`;
+        const path = join(this.dir, filename);
+        const previousPath = this.paths.get(next.userId);
+        await mkdir(this.dir, { recursive: true });
+        await writeJsonAtomic(path, next);
+        if (previousPath && previousPath !== path) {
+            await unlink(previousPath).catch(() => undefined);
+        }
+        this.profiles.set(next.userId, next);
+        this.paths.set(next.userId, path);
+        return next;
+    }
+}
+export class ScopedMemberProfiles {
+    layout;
+    stores = new Map();
+    logger;
+    constructor(layout, logger) {
+        this.layout = layout;
+        this.logger = logger ?? createLogger({ scope: "member-profiles" });
+    }
+    async load() {
+        for (const info of this.layout.all()) {
+            await this.forChat(`feishu:${info.chatId}`).load();
+        }
+    }
+    forChat(chatId) {
+        const existing = this.stores.get(chatId);
+        if (existing)
+            return existing;
+        const store = new MemberProfileStore(join(this.layout.dirFor(chatId), "memory", "members"), "feishu", chatId, this.logger.child(chatId));
+        this.stores.set(chatId, store);
+        return store;
+    }
+}
+//# sourceMappingURL=member-profile.js.map

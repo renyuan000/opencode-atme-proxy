@@ -68,6 +68,14 @@ export interface RelevanceOptions {
         excludedProjects?: string[];
         groupSummary?: string;
         terms?: Record<string, string>;
+        members?: Array<{
+            userId: string;
+            name: string;
+            summary?: string;
+            profile?: string;
+            roleHint?: string;
+            confidence?: number;
+        }>;
         responsibility?: {
             summary: string;
             owns: string[];

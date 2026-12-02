@@ -77,6 +77,7 @@ export declare class ProxyRuntime {
     private readonly documentCache;
     private readonly documentRefs;
     private readonly groupKnowledge;
+    private readonly memberProfiles;
     private readonly dmContext;
     private readonly jobsByGroup;
     private readonly groupLocks;
@@ -97,6 +98,7 @@ export declare class ProxyRuntime {
     private readonly projectCache;
     constructor(options: RuntimeOptions);
     private refreshGroupKnowledge;
+    private refreshMemberProfiles;
     private conversationIdFor;
     private ensureGroupWorkspace;
     private jobStore;
