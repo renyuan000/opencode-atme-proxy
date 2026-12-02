@@ -44,6 +44,7 @@ import { ProjectResolver, candidateLogFields } from "./project-resolver.js";
 import { prefilterMessage } from "./prefilter.js";
 import { dangerousBashRules, protectedProjectRules, protectedSourceRules } from "./safety.js";
 import { OpenCodeLlmClient } from "./opencode-llm.js";
+import { FallbackLlmClient } from "./fallback-llm.js";
 import { selectBurstExtensions, selectLateFollowups, mergeBurst } from "./burst.js";
 import { ProjectStore } from "./project-store.js";
 import { ChatContextStore, type ContextMessage } from "./chat-context.js";
@@ -5732,17 +5733,46 @@ function createFilterClient(options: RuntimeOptions, logger: Logger): LlmClient 
   if (options.llm) return options.llm;
   const { config, secrets } = options.loaded;
   if (config.filter.mode === "opencode") {
-    return new OpenCodeLlmClient({
-      bridge: options.bridge,
-      directory: config.project.worktree ?? config.repos[0]?.path ?? process.cwd(),
-      titlePrefix: config.opencode.sessionTitlePrefix,
-      ...(config.opencode.analysisAgent ? { agent: config.opencode.analysisAgent } : {}),
-      ...(config.opencode.filterModel ?? config.analysis.model
-        ? { model: config.opencode.filterModel ?? config.analysis.model }
-        : {}),
-      timeoutMs: config.filter.timeoutMs,
-      logger: logger.child("filter"),
-    });
+    const directory = config.project.worktree ?? config.repos[0]?.path ?? process.cwd();
+    const makeClient = (
+      model: { providerID: string; modelID: string } | undefined,
+      timeoutMs: number,
+      scope: string,
+    ): LlmClient =>
+      new OpenCodeLlmClient({
+        bridge: options.bridge,
+        directory,
+        titlePrefix: config.opencode.sessionTitlePrefix,
+        ...(config.opencode.analysisAgent ? { agent: config.opencode.analysisAgent } : {}),
+        ...(model ? { model } : {}),
+        timeoutMs,
+        logger: logger.child(scope),
+      });
+    const primaryModel = config.opencode.filterModel ?? config.analysis.model;
+    const fallbackModel = config.analysis.model;
+    if (
+      primaryModel &&
+      fallbackModel &&
+      (primaryModel.providerID !== fallbackModel.providerID ||
+        primaryModel.modelID !== fallbackModel.modelID)
+    ) {
+      const primary = makeClient(
+        primaryModel,
+        Math.min(config.filter.timeoutMs, 20_000),
+        "filter",
+      );
+      const fallback = makeClient(
+        fallbackModel,
+        Math.min(config.filter.timeoutMs, 60_000),
+        "filter-fallback",
+      );
+      return new FallbackLlmClient({
+        primary,
+        fallback,
+        logger: logger.child("filter-fallback"),
+      });
+    }
+    return makeClient(primaryModel, config.filter.timeoutMs, "filter");
   }
   if (!config.filter.enabled) {
     return {

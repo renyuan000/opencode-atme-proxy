@@ -66,8 +66,6 @@ export declare class ScanService {
     private resolveMessageLink;
     private resolveSenderLabel;
     private hasMedia;
-    private textWithoutOcr;
-    private hasMeaningfulText;
     private queueMediaApproval;
     private appendContextForScan;
 }

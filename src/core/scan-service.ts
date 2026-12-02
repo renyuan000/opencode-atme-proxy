@@ -5,8 +5,6 @@ import type { IntentService } from "./intent-service.js";
 import type { Logger } from "./logger.js";
 import type { PlatformAdapter } from "./ports.js";
 import { extractDocumentText } from "./document.js";
-import { stripEmbeddedOcr } from "./image-policy.js";
-import { ocrImage } from "./ocr.js";
 import type { RelevanceService } from "./relevance.js";
 import type { TaskService } from "./task-service.js";
 import type { Classification, IncomingMessage, NotificationView } from "./types.js";
@@ -314,14 +312,10 @@ export class ScanService {
     const files = (message.attachments ?? []).filter(
       (item) => item.kind === "file" && item.key,
     );
-    const images = (message.attachments ?? []).filter(
-      (item) => item.kind === "image" && item.key,
-    );
-    if ((files.length === 0 && images.length === 0) || !this.options.platform.fetchResource) {
+    if (files.length === 0 || !this.options.platform.fetchResource) {
       return message;
     }
     const parts: string[] = [];
-    const hasMeaningfulText = this.hasMeaningfulText(message.text);
     for (const file of files.slice(0, 2)) {
       try {
         const resource = await this.options.platform.fetchResource(
@@ -334,29 +328,6 @@ export class ScanService {
         if (text) parts.push(`[文件 ${file.name ?? ""}]\n${clip(text, 8000, file.name ?? "文件")}`);
       } catch (error) {
         this.options.logger.warn("failed to analyze scanned file", {
-          messageId: message.messageId,
-          error: toErrorMessage(error),
-        });
-      }
-    }
-    for (const image of images.slice(0, 2)) {
-      try {
-        const resource = await this.options.platform.fetchResource(
-          message.messageId,
-          image.key!,
-          "image",
-        );
-        if (resource.data.length > 8 * 1024 * 1024) continue;
-        const text = await ocrImage(resource.data, resource.mime, {
-          ...this.options.config.ocr,
-          allowNearDuplicate,
-          scope: message.chat.id,
-        });
-        if (text && !hasMeaningfulText) {
-          parts.push(`[图片 OCR，仅作文字参考]\n${clip(text, 8000, "图片 OCR")}`);
-        }
-      } catch (error) {
-        this.options.logger.warn("failed to OCR scanned image", {
           messageId: message.messageId,
           error: toErrorMessage(error),
         });
@@ -804,17 +775,6 @@ export class ScanService {
     return (message.attachments ?? []).some(
       (attachment) => attachment.kind === "image" || attachment.kind === "file",
     );
-  }
-
-  private textWithoutOcr(text: string): string {
-    return stripEmbeddedOcr(text)
-      .replace(/\[图片[^\]]*\]/gu, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  private hasMeaningfulText(text: string): boolean {
-    return this.textWithoutOcr(text).length > 0;
   }
 
   private async queueMediaApproval(
