@@ -47,6 +47,7 @@ import { ScopedDocumentRefs } from "./document-ref-store.js";
 import { JobStore } from "./job-store.js";
 import { ScopedGroupKnowledge } from "./group-knowledge.js";
 import { ScopedMemberProfiles } from "./member-profile.js";
+import { ScopedMessageArchives } from "./message-archive.js";
 import { OwnerAccessService } from "./owner-access-service.js";
 import { formatLocalTime, readJsonFile, sha256, toErrorMessage, redactPreview, truncate, truncateMiddle, writeJsonAtomic, } from "./util.js";
 const ASSISTANT_LABEL = "（助手代答）";
@@ -228,6 +229,7 @@ export class ProxyRuntime {
     documentRefs;
     groupKnowledge;
     memberProfiles;
+    messageArchives;
     dmContext;
     jobsByGroup = new Map();
     groupLocks = new Map();
@@ -329,6 +331,7 @@ export class ProxyRuntime {
         this.documentRefs = new ScopedDocumentRefs(this.groupState, this.logger.child("document-refs"));
         this.groupKnowledge = new ScopedGroupKnowledge(this.groupState, this.logger.child("group-knowledge"));
         this.memberProfiles = new ScopedMemberProfiles(this.groupState, this.logger.child("member-profiles"));
+        this.messageArchives = new ScopedMessageArchives(this.groupState, this.logger.child("message-archives"));
         this.ownerTargets = new OwnerTargetStore(join(this.stateDir, "owner-target.json"), this.logger.child("owner-target"));
         this.ownerDmAnchor = new DmAnchorStore(join(this.stateDir, "owner-dm-anchor.json"), this.logger.child("dm-anchor"));
         this.ownerAccess = new OwnerAccessService({
@@ -1487,6 +1490,7 @@ export class ProxyRuntime {
             this.documentRefs.flush(),
             this.groupKnowledge.flush(),
             this.evidence.flush(),
+            Promise.resolve(this.messageArchives.close()),
         ]);
         this.logger.info("runtime stopped");
     }
@@ -1507,6 +1511,9 @@ export class ProxyRuntime {
             allowlisted: this.groupIds.has(message.chat.id),
             textPreview: redactPreview(message.text),
         });
+        if (message.chat.kind === "group") {
+            this.archiveGroupMessage(message);
+        }
         if (message.chat.kind === "direct") {
             if (await this.claimOwner(message)) {
                 await this.markProcessed(message);
@@ -4145,7 +4152,19 @@ export class ProxyRuntime {
         return this.meMentionFlow.handle(message, signal);
     }
     handlePolledBatch(messages) {
+        for (const message of messages) {
+            if (message.chat.kind === "group")
+                this.archiveGroupMessage(message);
+        }
         return this.scanService.handlePolledBatch(messages);
+    }
+    archiveGroupMessage(message) {
+        const ownerId = this.ownerOpenId();
+        const botId = this.config.platforms.feishu.botOpenId;
+        const addressedTo = message.mentions
+            .map((mention) => mention.id)
+            .filter((id) => id && id !== ownerId && id !== botId);
+        this.messageArchives.forChat(message.chat.id).append(message, addressedTo);
     }
     isFileRelevant(message, fileName, content) {
         const profile = this.groupKnowledge.get(message.chat.id);

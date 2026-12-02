@@ -99,6 +99,7 @@ import { ScopedDocumentRefs } from "./document-ref-store.js";
 import { JobStore } from "./job-store.js";
 import { ScopedGroupKnowledge, type GroupKnowledge } from "./group-knowledge.js";
 import { ScopedMemberProfiles } from "./member-profile.js";
+import { ScopedMessageArchives } from "./message-archive.js";
 import { OwnerAccessService } from "./owner-access-service.js";
 import type { TaskTombstoneRecord } from "./task-state-db.js";
 import {
@@ -340,6 +341,7 @@ export class ProxyRuntime {
   private readonly documentRefs: ScopedDocumentRefs;
   private readonly groupKnowledge: ScopedGroupKnowledge;
   private readonly memberProfiles: ScopedMemberProfiles;
+  private readonly messageArchives: ScopedMessageArchives;
   private readonly dmContext: ScopedDmContext;
   private readonly jobsByGroup = new Map<string, JobStore>();
   private readonly groupLocks = new Map<string, Promise<void>>();
@@ -510,6 +512,10 @@ export class ProxyRuntime {
     this.memberProfiles = new ScopedMemberProfiles(
       this.groupState,
       this.logger.child("member-profiles"),
+    );
+    this.messageArchives = new ScopedMessageArchives(
+      this.groupState,
+      this.logger.child("message-archives"),
     );
     this.ownerTargets = new OwnerTargetStore(
       join(this.stateDir, "owner-target.json"),
@@ -1795,6 +1801,7 @@ export class ProxyRuntime {
       this.documentRefs.flush(),
       this.groupKnowledge.flush(),
       this.evidence.flush(),
+      Promise.resolve(this.messageArchives.close()),
     ]);
     this.logger.info("runtime stopped");
   }
@@ -1827,6 +1834,9 @@ export class ProxyRuntime {
       allowlisted: this.groupIds.has(message.chat.id),
       textPreview: redactPreview(message.text),
     });
+    if (message.chat.kind === "group") {
+      this.archiveGroupMessage(message);
+    }
     if (message.chat.kind === "direct") {
       if (await this.claimOwner(message)) {
         await this.markProcessed(message);
@@ -4585,7 +4595,19 @@ export class ProxyRuntime {
   }
 
   private handlePolledBatch(messages: IncomingMessage[]): Promise<void> {
+    for (const message of messages) {
+      if (message.chat.kind === "group") this.archiveGroupMessage(message);
+    }
     return this.scanService.handlePolledBatch(messages);
+  }
+
+  private archiveGroupMessage(message: IncomingMessage): void {
+    const ownerId = this.ownerOpenId();
+    const botId = this.config.platforms.feishu.botOpenId;
+    const addressedTo = message.mentions
+      .map((mention) => mention.id)
+      .filter((id) => id && id !== ownerId && id !== botId);
+    this.messageArchives.forChat(message.chat.id).append(message, addressedTo);
   }
 
   private isFileRelevant(
