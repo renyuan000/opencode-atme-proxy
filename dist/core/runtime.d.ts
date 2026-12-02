@@ -82,6 +82,7 @@ export declare class ProxyRuntime {
     private readonly dmContext;
     private readonly jobsByGroup;
     private readonly groupLocks;
+    private readonly groupSessionTurns;
     private readonly groupSummaryFailureUntil;
     private readonly blockedDirectAlerts;
     private readonly messageControllers;
@@ -239,6 +240,7 @@ export declare class ProxyRuntime {
     private updateDmSummary;
     private updateGroupSummary;
     private doUpdateGroupSummary;
+    private maybeCompactGroupSession;
     private discoverWorkspaceProjects;
     private discoverWorkspaceDocs;
     private resolveProject;

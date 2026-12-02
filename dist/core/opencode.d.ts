@@ -68,6 +68,10 @@ export interface OpenCodeBridge {
     }>;
     getSession?(sessionId: string, directory?: string): Promise<SessionInfo | undefined>;
     archiveSession?(sessionId: string, directory?: string): Promise<void>;
+    summarizeSession?(sessionId: string, model?: {
+        providerID: string;
+        modelID: string;
+    }, directory?: string): Promise<void>;
     listChildren?(sessionId: string, directory?: string): Promise<SessionInfo[]>;
 }
 export declare class HttpOpenCodeBridge implements OpenCodeBridge {
@@ -91,6 +95,10 @@ export declare class HttpOpenCodeBridge implements OpenCodeBridge {
     createSession(input: SessionCreateInput): Promise<string>;
     prompt(sessionId: string, input: SessionPromptInput): Promise<string>;
     promptWithUsage(sessionId: string, input: SessionPromptInput): Promise<PromptResult>;
+    summarizeSession(sessionId: string, model?: {
+        providerID: string;
+        modelID: string;
+    }, directory?: string): Promise<void>;
     updatePermission(sessionId: string, permission: Array<{
         permission: string;
         pattern: string;

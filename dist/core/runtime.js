@@ -233,6 +233,7 @@ export class ProxyRuntime {
     dmContext;
     jobsByGroup = new Map();
     groupLocks = new Map();
+    groupSessionTurns = new Map();
     groupSummaryFailureUntil = new Map();
     blockedDirectAlerts = new Map();
     messageControllers = new Map();
@@ -5125,11 +5126,42 @@ export class ProxyRuntime {
                 });
             });
         }
+        await this.maybeCompactGroupSession(chatId, sessionId);
         await this.audit.append({
             actor: { system: true },
             action: "group_summary_updated",
             details: { chatId, messages: messages.length },
         });
+    }
+    async maybeCompactGroupSession(chatId, sessionId) {
+        const turns = (this.groupSessionTurns.get(chatId) ?? 0) + 1;
+        const threshold = this.config.groupSession?.compactEveryMessages ?? 24;
+        if (turns < threshold) {
+            this.groupSessionTurns.set(chatId, turns);
+            return;
+        }
+        try {
+            await Promise.all([
+                this.groupContext.flush(),
+                this.groupKnowledge.flush(),
+                this.memory.flush(),
+            ]);
+            if (!this.options.bridge.summarizeSession) {
+                this.logger.warn("group session compaction unavailable", { chatId, sessionId });
+                return;
+            }
+            await this.options.bridge.summarizeSession(sessionId, this.config.analysis.model, this.config.project.worktree ?? this.config.repos[0]?.path);
+            this.groupSessionTurns.set(chatId, 0);
+            this.logger.info("group session compacted", { chatId, sessionId, turns });
+        }
+        catch (error) {
+            this.logger.warn("group session compaction failed", {
+                chatId,
+                sessionId,
+                turns,
+                error: toErrorMessage(error),
+            });
+        }
     }
     async discoverWorkspaceProjects(root) {
         const roots = [join(root, "worktrees"), root];

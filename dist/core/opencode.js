@@ -132,6 +132,15 @@ export class HttpOpenCodeBridge {
         }
         return { text, usage };
     }
+    async summarizeSession(sessionId, model, directory) {
+        const result = await this.client.session.summarize({
+            path: { id: sessionId },
+            ...(directory ? { query: { directory } } : {}),
+            ...(model ? { body: model } : {}),
+        });
+        if (result.error)
+            throw new Error(`summarizeSession failed: ${formatError(result.error)}`);
+    }
     async updatePermission(sessionId, permission, directory) {
         const result = await this.client.session.update({
             sessionID: sessionId,

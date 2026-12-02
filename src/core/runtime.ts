@@ -345,6 +345,7 @@ export class ProxyRuntime {
   private readonly dmContext: ScopedDmContext;
   private readonly jobsByGroup = new Map<string, JobStore>();
   private readonly groupLocks = new Map<string, Promise<void>>();
+  private readonly groupSessionTurns = new Map<string, number>();
   private readonly groupSummaryFailureUntil = new Map<string, number>();
   private readonly blockedDirectAlerts = new Map<string, number>();
   private readonly messageControllers = new Map<string, AbortController>();
@@ -5644,11 +5645,46 @@ export class ProxyRuntime {
         });
       });
     }
+    await this.maybeCompactGroupSession(chatId, sessionId);
     await this.audit.append({
       actor: { system: true },
       action: "group_summary_updated",
       details: { chatId, messages: messages.length },
     });
+  }
+
+  private async maybeCompactGroupSession(chatId: string, sessionId: string): Promise<void> {
+    const turns = (this.groupSessionTurns.get(chatId) ?? 0) + 1;
+    const threshold = this.config.groupSession?.compactEveryMessages ?? 24;
+    if (turns < threshold) {
+      this.groupSessionTurns.set(chatId, turns);
+      return;
+    }
+    try {
+      await Promise.all([
+        this.groupContext.flush(),
+        this.groupKnowledge.flush(),
+        this.memory.flush(),
+      ]);
+      if (!this.options.bridge.summarizeSession) {
+        this.logger.warn("group session compaction unavailable", { chatId, sessionId });
+        return;
+      }
+      await this.options.bridge.summarizeSession(
+        sessionId,
+        this.config.analysis.model,
+        this.config.project.worktree ?? this.config.repos[0]?.path,
+      );
+      this.groupSessionTurns.set(chatId, 0);
+      this.logger.info("group session compacted", { chatId, sessionId, turns });
+    } catch (error) {
+      this.logger.warn("group session compaction failed", {
+        chatId,
+        sessionId,
+        turns,
+        error: toErrorMessage(error),
+      });
+    }
   }
 
   private async discoverWorkspaceProjects(root: string): Promise<WorkspaceProjectInfo[]> {

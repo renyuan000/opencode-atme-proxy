@@ -58,6 +58,7 @@ export interface OpenCodeBridge {
   healthCheck?(): Promise<{ ok: boolean; detail?: string }>;
   getSession?(sessionId: string, directory?: string): Promise<SessionInfo | undefined>;
   archiveSession?(sessionId: string, directory?: string): Promise<void>;
+  summarizeSession?(sessionId: string, model?: { providerID: string; modelID: string }, directory?: string): Promise<void>;
   listChildren?(sessionId: string, directory?: string): Promise<SessionInfo[]>;
 }
 
@@ -200,6 +201,21 @@ export class HttpOpenCodeBridge implements OpenCodeBridge {
       usage.totalTokens += part.tokens.total ?? part.tokens.input + part.tokens.output + part.tokens.reasoning;
     }
     return { text, usage };
+  }
+
+  async summarizeSession(
+    sessionId: string,
+    model?: { providerID: string; modelID: string },
+    directory?: string,
+  ): Promise<void> {
+    const result = await (this.client.session as unknown as {
+      summarize(input: Record<string, unknown>): Promise<{ error?: unknown }>;
+    }).summarize({
+      path: { id: sessionId },
+      ...(directory ? { query: { directory } } : {}),
+      ...(model ? { body: model } : {}),
+    });
+    if (result.error) throw new Error(`summarizeSession failed: ${formatError(result.error)}`);
   }
 
   async updatePermission(
