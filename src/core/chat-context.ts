@@ -23,6 +23,7 @@ export interface ContextMessage {
   mentionMe: boolean;
   mentionBot: boolean;
   addressedTo?: string[];
+  contextGroupId?: string;
   attachments?: AttachmentRef[];
   origin?: ContextOrigin;
 }

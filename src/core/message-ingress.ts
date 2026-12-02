@@ -94,6 +94,14 @@ export class MessageIngress {
             : this.isMediaMessage(message)
               ? "media_placeholder"
               : "group_all";
+      const addressedTo = this.otherMentionIds(message);
+      const contextGroupId = this.contextGroupIdFor(
+        message,
+        addressedTo,
+        mentionMe,
+        mentionBot,
+        fromOwner,
+      );
       this.options.chatContext.append(
         `${message.platform}:${message.chat.id}`,
         {
@@ -106,9 +114,8 @@ export class MessageIngress {
           ...(message.threadId ? { threadId: message.threadId } : {}),
           mentionMe,
           mentionBot,
-          ...(this.otherMentionIds(message).length > 0
-            ? { addressedTo: this.otherMentionIds(message) }
-            : {}),
+          ...(addressedTo.length > 0 ? { addressedTo } : {}),
+          ...(contextGroupId ? { contextGroupId } : {}),
           ...(message.attachments ? { attachments: message.attachments } : {}),
           origin,
         },
@@ -162,6 +169,30 @@ export class MessageIngress {
   private isMediaMessage(message: IncomingMessage): boolean {
     if ((message.attachments?.length ?? 0) > 0) return true;
     return /\[(图片|文件|视频|音频)[^\]]*未解析\]/.test(message.text);
+  }
+
+  private contextGroupIdFor(
+    message: IncomingMessage,
+    addressedTo: string[],
+    mentionMe: boolean,
+    mentionBot: boolean,
+    fromOwner: boolean,
+  ): string | undefined {
+    if (mentionMe || mentionBot || fromOwner) return undefined;
+    const key = `${message.platform}:${message.chat.id}`;
+    const recent = this.options.chatContext.recent(key, 8, message.messageId);
+    const last = recent[recent.length - 1];
+    const continuous =
+      last?.contextGroupId &&
+      message.createdAt - last.at <= 120_000 &&
+      (message.replyToMessageId === last.messageId ||
+        (message.threadId && message.threadId === last.threadId) ||
+        addressedTo.length === 0 ||
+        (last.addressedTo ?? []).some((id) => addressedTo.includes(id)));
+    if (addressedTo.length > 0) {
+      return continuous ? last?.contextGroupId : `mention:${message.messageId}`;
+    }
+    return continuous ? last?.contextGroupId : undefined;
   }
 
   private otherMentionIds(message: IncomingMessage): string[] {

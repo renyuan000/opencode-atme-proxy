@@ -377,13 +377,13 @@ export class ScanService {
         const enriched = await this.enrichFile(message, true);
         if (await this.skipIrrelevantFile(message, enriched.text))
             return;
-        if (this.isAddressedToOthers(enriched)) {
-            this.options.logger.info("skipped message addressed to other members", {
+        const addressed = this.addressedContextForRealtime(enriched);
+        if (addressed) {
+            this.options.logger.info("skipped message in addressed context", {
                 messageId: message.messageId,
                 chatId: message.chat.id,
-                addressedTo: enriched.mentions
-                    .map((mention) => mention.id)
-                    .filter((id) => id !== this.options.ownerOpenId() && id !== this.options.config.platforms.feishu.botOpenId),
+                contextGroupId: addressed.groupId,
+                addressedTo: addressed.addressedTo,
             });
             await this.options.markProcessed(message);
             return;
@@ -429,15 +429,20 @@ export class ScanService {
             return;
         }
         const enrichedAll = await this.enrichFiles(messages, true);
+        const addressedGroups = this.addressedContextGroups(enrichedAll);
         const accepted = [];
         for (const message of enrichedAll) {
             if (await this.skipIrrelevantFile(message, message.text))
                 continue;
-            if (this.isAddressedToOthers(message)) {
-                this.options.logger.info("skipped message addressed to other members", {
+            const context = addressedGroups.get(message.messageId);
+            if (context) {
+                this.options.logger.info("skipped message in addressed context", {
                     messageId: message.messageId,
                     chatId: message.chat.id,
+                    contextGroupId: context.groupId,
+                    addressedTo: context.addressedTo,
                 });
+                await this.rememberAddressedContext(message, context);
                 await this.options.markProcessed(message);
                 continue;
             }
@@ -715,6 +720,90 @@ export class ScanService {
             // keep id as last resort
         }
         return "成员";
+    }
+    otherMentionIds(message) {
+        const ownerId = this.options.ownerOpenId();
+        const botId = this.options.config.platforms.feishu.botOpenId;
+        return message.mentions
+            .map((mention) => mention.id)
+            .filter((id) => id && id !== ownerId && id !== botId);
+    }
+    addressedContextGroups(messages) {
+        const result = new Map();
+        const ownerId = this.options.ownerOpenId();
+        const botId = this.options.config.platforms.feishu.botOpenId;
+        let active;
+        for (const message of [...messages].sort((a, b) => a.createdAt - b.createdAt)) {
+            const ids = message.mentions.map((mention) => mention.id);
+            const mentionedOwner = Boolean(ownerId && ids.includes(ownerId));
+            const mentionedBot = Boolean(botId && ids.includes(botId));
+            if (message.sender.id === ownerId || mentionedOwner || mentionedBot) {
+                active = undefined;
+                continue;
+            }
+            const addressedTo = this.otherMentionIds(message);
+            if (addressedTo.length > 0) {
+                const continuous = active &&
+                    message.createdAt - active.lastAt <= 120_000 &&
+                    (message.replyToMessageId !== undefined ||
+                        active.addressedTo.some((id) => addressedTo.includes(id)));
+                if (continuous && active) {
+                    active.lastAt = message.createdAt;
+                    active.addressedTo = [...new Set([...active.addressedTo, ...addressedTo])];
+                }
+                else {
+                    active = { groupId: `mention:${message.messageId}`, lastAt: message.createdAt, addressedTo };
+                }
+                result.set(message.messageId, { groupId: active.groupId, addressedTo: active.addressedTo });
+                continue;
+            }
+            if (active && message.createdAt - active.lastAt <= 120_000) {
+                active.lastAt = message.createdAt;
+                result.set(message.messageId, { groupId: active.groupId, addressedTo: active.addressedTo });
+            }
+            else {
+                active = undefined;
+            }
+        }
+        return result;
+    }
+    addressedContextForRealtime(message) {
+        if (this.isAddressedToOthers(message)) {
+            return {
+                groupId: `mention:${message.messageId}`,
+                addressedTo: this.otherMentionIds(message),
+            };
+        }
+        const stored = this.options.chatContext
+            .get(`${message.platform}:${message.chat.id}`)
+            ?.messages.find((item) => item.messageId === message.messageId);
+        return stored?.contextGroupId
+            ? {
+                groupId: stored.contextGroupId,
+                addressedTo: stored.addressedTo ?? [],
+            }
+            : undefined;
+    }
+    async rememberAddressedContext(message, context) {
+        this.options.chatContext.append(`${message.platform}:${message.chat.id}`, {
+            messageId: message.messageId,
+            senderId: message.sender.id,
+            ...(message.sender.displayName ? { senderName: message.sender.displayName } : {}),
+            text: message.text,
+            at: message.createdAt,
+            ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
+            ...(message.threadId ? { threadId: message.threadId } : {}),
+            mentionMe: false,
+            mentionBot: false,
+            ...(context.addressedTo.length > 0 ? { addressedTo: context.addressedTo } : {}),
+            contextGroupId: context.groupId,
+            ...(message.attachments ? { attachments: message.attachments } : {}),
+            origin: "group_all",
+        }, {
+            platform: message.platform,
+            chatId: message.chat.id,
+            ...(message.chat.name ? { chatName: message.chat.name } : {}),
+        });
     }
     isAddressedToOthers(message) {
         const ownerId = this.options.ownerOpenId();

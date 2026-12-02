@@ -65,6 +65,10 @@ export declare class ScanService {
     private chatLink;
     private resolveMessageLink;
     private resolveSenderLabel;
+    private otherMentionIds;
+    private addressedContextGroups;
+    private addressedContextForRealtime;
+    private rememberAddressedContext;
     private isAddressedToOthers;
     private hasMedia;
     private queueMediaApproval;
