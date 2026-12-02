@@ -1106,7 +1106,8 @@ export class ProxyRuntime {
     async sendOwnerNotificationResult(view) {
         const result = await this.notificationService.sendOwnerNotificationResult(view);
         if (result.ok) {
-            const taskId = view.footer?.match(/task_[a-f0-9]{6,}/i)?.[0];
+            const taskId = view.actions?.find((action) => action.taskId)?.taskId ??
+                view.footer?.match(/task_[a-f0-9]{6,}/i)?.[0];
             const text = [
                 view.title,
                 ...view.sections.flatMap((section) => [section.title, section.detail ?? ""]),
@@ -2829,7 +2830,9 @@ export class ProxyRuntime {
         if (!anchor?.taskId)
             return undefined;
         const task = await this.tasks.get(anchor.taskId);
-        if (task && !task.archivedAt && ["candidate", "needs_info", "awaiting_approval", "failed", "expired"].includes(task.state)) {
+        if (task &&
+            !task.archivedAt &&
+            ["candidate", "analyzing", "needs_info", "awaiting_approval", "failed", "expired", "executing", "verifying"].includes(task.state)) {
             return task;
         }
         return undefined;
@@ -4128,6 +4131,11 @@ export class ProxyRuntime {
         if (result.messageId) {
             task.approvalMessageId = result.messageId;
             await this.tasks.save(task);
+            await this.rememberOwnerAnchor({
+                messageId: result.messageId,
+                taskId: task.id,
+                text: `${task.title}\n${analysis.goal}`,
+            });
             await this.taskLinks.linkMessage(task.chatId, result.messageId, task.id);
             await this.taskLinks.recordNotification({
                 taskId: task.id,
