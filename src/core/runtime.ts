@@ -1239,12 +1239,6 @@ export class ProxyRuntime {
           confidence: profile.confidence,
         });
       }
-      void this.refreshMemberProfiles(group.chatId).catch((error) => {
-        this.logger.warn("member profile refresh failed", {
-          chatId: group.chatId,
-          error: toErrorMessage(error),
-        });
-      });
     }
   }
 
@@ -5599,8 +5593,23 @@ export class ProxyRuntime {
       lastMessageAt: Math.max(...messages.map((item) => item.at)),
       updatedAt: Date.now(),
     };
+    const changed =
+      !current ||
+      current.summary !== record.summary ||
+      JSON.stringify(current.decisions) !== JSON.stringify(record.decisions) ||
+      JSON.stringify(current.assumptions) !== JSON.stringify(record.assumptions) ||
+      JSON.stringify(current.openQuestions) !== JSON.stringify(record.openQuestions) ||
+      JSON.stringify(current.topics ?? []) !== JSON.stringify(record.topics ?? []);
     this.groupContext.set(key, record);
     await this.groupContext.flush();
+    if (changed) {
+      void this.refreshMemberProfiles(chatId).catch((error) => {
+        this.logger.warn("member profile refresh failed", {
+          chatId,
+          error: toErrorMessage(error),
+        });
+      });
+    }
     await this.audit.append({
       actor: { system: true },
       action: "group_summary_updated",
