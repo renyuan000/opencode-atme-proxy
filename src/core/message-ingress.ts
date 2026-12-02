@@ -184,7 +184,6 @@ export class MessageIngress {
     const last = recent[recent.length - 1];
     const continuous =
       last?.contextGroupId &&
-      message.createdAt - last.at <= 120_000 &&
       (message.replyToMessageId === last.messageId ||
         (message.threadId && message.threadId === last.threadId) ||
         addressedTo.length === 0 ||

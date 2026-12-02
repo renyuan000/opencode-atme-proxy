@@ -896,6 +896,7 @@ export class ProxyRuntime {
             logPath: resolveLogFile(this.config),
             stateDir: this.stateDir,
             relevance: () => this.relevance,
+            llm: this.llm,
             platform: this.options.platform,
             ownerOpenId: () => this.ownerOpenId(),
             dispatcher: this.dispatcher,
@@ -1112,9 +1113,15 @@ export class ProxyRuntime {
                 view.title,
                 ...view.sections.flatMap((section) => [section.title, section.detail ?? ""]),
             ].filter(Boolean).join("\n");
+            const task = taskId ? await this.tasks.get(taskId) : undefined;
+            if (task && result.messageId) {
+                await this.taskLinks.linkMessage(task.chatId, result.messageId, task.id);
+            }
             await this.rememberOwnerAnchor({
                 ...(result.messageId ? { messageId: result.messageId } : {}),
-                ...(taskId ? { taskId } : {}),
+                ...(task ? { taskId: task.id } : {}),
+                ...(task?.chatId ? { groupChatId: task.chatId } : {}),
+                ...(task?.chatName ? { groupName: task.chatName } : {}),
                 text,
             });
         }
