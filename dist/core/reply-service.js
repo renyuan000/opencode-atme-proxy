@@ -747,10 +747,13 @@ export class ReplyService {
             url: `data:${item.mime};base64,${item.data.toString("base64")}`,
             ...(item.name ? { filename: item.name } : {}),
         }));
-        const currentOcr = currentResources.length > 0 ? await this.loadImageText(message, currentResources) : undefined;
+        const shouldOcr = !this.hasMeaningfulText(message.text);
+        const currentOcr = shouldOcr && currentResources.length > 0
+            ? await this.loadImageText(message, currentResources)
+            : undefined;
         const currentOcrValue = currentImages.length > 0 ? (currentOcr ?? "") : undefined;
         const currentFiles = await this.loadFilesFrom(message.messageId, message.attachments ?? [], 2);
-        const candidates = await this.collectMediaCandidates(message);
+        const candidates = await this.collectMediaCandidates(message, shouldOcr);
         if (candidates.length === 0) {
             return {
                 images: currentImages,
@@ -794,12 +797,14 @@ export class ReplyService {
                             url: `data:${resource.mime};base64,${resource.data.toString("base64")}`,
                             ...(attachment.name ? { filename: attachment.name } : {}),
                         });
-                        const text = await ocrImage(resource.data, resource.mime, {
-                            ...this.options.config.ocr,
-                            scope: message.chat.id,
-                        });
-                        if (text)
-                            ocrParts.push(`[${item.messageId}] ${text}`);
+                        if (shouldOcr) {
+                            const text = await ocrImage(resource.data, resource.mime, {
+                                ...this.options.config.ocr,
+                                scope: message.chat.id,
+                            });
+                            if (text)
+                                ocrParts.push(`[${item.messageId}] ${text}`);
+                        }
                     }
                     catch (error) {
                         this.options.logger.warn("failed to load clustered image", {
@@ -823,7 +828,7 @@ export class ReplyService {
             clusterIds: [...selected],
         };
     }
-    async collectMediaCandidates(message) {
+    async collectMediaCandidates(message, allowOcr) {
         const windowMs = (this.options.config.context.mediaClusterWindowSeconds ?? 300) * 1000;
         const max = this.options.config.context.mediaClusterMaxCandidates ?? 8;
         const recent = this.options.chatContext.recent(`${message.platform}:${message.chat.id}`, 50, message.messageId);
@@ -845,6 +850,8 @@ export class ReplyService {
             ];
             const ocrParts = [];
             for (const attachment of item.attachments ?? []) {
+                if (!allowOcr)
+                    break;
                 if (attachment.kind !== "image" || !attachment.key)
                     continue;
                 try {
@@ -904,6 +911,12 @@ export class ReplyService {
                 break;
         }
         return loaded;
+    }
+    hasMeaningfulText(text) {
+        return stripEmbeddedOcr(text)
+            .replace(/\[图片[^\]]*\]/gu, " ")
+            .replace(/\s+/g, " ")
+            .trim().length > 0;
     }
     async loadImageText(message, resources) {
         const items = resources ?? (await this.loadImageResources(message));

@@ -949,15 +949,18 @@ export class ReplyService {
       url: `data:${item.mime};base64,${item.data.toString("base64")}`,
       ...(item.name ? { filename: item.name } : {}),
     }));
+    const shouldOcr = !this.hasMeaningfulText(message.text);
     const currentOcr =
-      currentResources.length > 0 ? await this.loadImageText(message, currentResources) : undefined;
+      shouldOcr && currentResources.length > 0
+        ? await this.loadImageText(message, currentResources)
+        : undefined;
     const currentOcrValue = currentImages.length > 0 ? (currentOcr ?? "") : undefined;
     const currentFiles = await this.loadFilesFrom(
       message.messageId,
       message.attachments ?? [],
       2,
     );
-    const candidates = await this.collectMediaCandidates(message);
+    const candidates = await this.collectMediaCandidates(message, shouldOcr);
     if (candidates.length === 0) {
       return {
         images: currentImages,
@@ -1004,11 +1007,13 @@ export class ReplyService {
               url: `data:${resource.mime};base64,${resource.data.toString("base64")}`,
               ...(attachment.name ? { filename: attachment.name } : {}),
             });
-            const text = await ocrImage(resource.data, resource.mime, {
-            ...this.options.config.ocr,
-            scope: message.chat.id,
-          });
-            if (text) ocrParts.push(`[${item.messageId}] ${text}`);
+            if (shouldOcr) {
+              const text = await ocrImage(resource.data, resource.mime, {
+                ...this.options.config.ocr,
+                scope: message.chat.id,
+              });
+              if (text) ocrParts.push(`[${item.messageId}] ${text}`);
+            }
           } catch (error) {
             this.options.logger.warn("failed to load clustered image", {
               messageId: item.messageId,
@@ -1032,7 +1037,10 @@ export class ReplyService {
     };
   }
 
-  private async collectMediaCandidates(message: IncomingMessage): Promise<MediaClusterCandidate[]> {
+  private async collectMediaCandidates(
+    message: IncomingMessage,
+    allowOcr: boolean,
+  ): Promise<MediaClusterCandidate[]> {
     const windowMs = (this.options.config.context.mediaClusterWindowSeconds ?? 300) * 1000;
     const max = this.options.config.context.mediaClusterMaxCandidates ?? 8;
     const recent = this.options.chatContext.recent(
@@ -1057,6 +1065,7 @@ export class ReplyService {
       ];
       const ocrParts: string[] = [];
       for (const attachment of item.attachments ?? []) {
+        if (!allowOcr) break;
         if (attachment.kind !== "image" || !attachment.key) continue;
         try {
           const resource = await this.options.platform.fetchResource?.(
@@ -1115,6 +1124,13 @@ export class ReplyService {
       if (loaded.length >= max) break;
     }
     return loaded;
+  }
+
+  private hasMeaningfulText(text: string): boolean {
+    return stripEmbeddedOcr(text)
+      .replace(/\[图片[^\]]*\]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim().length > 0;
   }
 
   private async loadImageText(
