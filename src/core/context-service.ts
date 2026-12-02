@@ -58,6 +58,7 @@ export class ContextService {
   }
 
   summaryText(platform: string, chatId: string): string {
+    if (this.options.config.groupSession?.enabled !== true) return "";
     const summary = this.options.groupContext.get(`${platform}:${chatId}`);
     if (!summary) return "";
     const parts = [

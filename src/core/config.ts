@@ -268,7 +268,7 @@ const EvidenceSchema = z
 
 const GroupSessionSchema = z
   .object({
-    enabled: z.boolean().default(true),
+    enabled: z.boolean().default(false),
     summaryEveryMessages: z.number().int().min(1).max(100).default(8),
     summaryMinNewChars: z.number().int().min(100).max(20_000).optional(),
     summaryMaxAgeMinutes: z.number().int().min(10).max(1440).optional(),

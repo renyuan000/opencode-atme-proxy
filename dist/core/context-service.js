@@ -21,6 +21,8 @@ export class ContextService {
         return truncate(["已知关键信息（优先参考，与当前消息冲突时以当前消息为准）：", ...lines].join("\n"), config.memory.injectMaxChars);
     }
     summaryText(platform, chatId) {
+        if (this.options.config.groupSession?.enabled !== true)
+            return "";
         const summary = this.options.groupContext.get(`${platform}:${chatId}`);
         if (!summary)
             return "";
