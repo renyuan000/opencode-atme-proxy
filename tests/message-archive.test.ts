@@ -54,6 +54,10 @@ test("archives messages, attachments, reply and thread relations", async () => {
     const chain = archive.replyChain("chat", "m2");
     assert.deepEqual(chain.map((item) => item.messageId), ["m1", "m2"]);
     assert.equal(archive.thread("chat", "t1")[0]?.messageId, "m2");
+    archive.markRecalled("chat", "m1");
+    const recalled = archive.find("chat", ["m1"])[0];
+    assert.equal(recalled?.text, "[已撤回]");
+    assert.deepEqual(recalled?.attachments, []);
     archive.close();
   } finally {
     await rm(dir, { recursive: true, force: true });

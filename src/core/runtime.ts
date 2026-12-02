@@ -1621,6 +1621,7 @@ export class ProxyRuntime {
     this.activeMessageIds.delete(key);
     this.chatContext.redact(key, event.messageId);
     if (event.chatId) {
+      this.messageArchives.forChat(event.chatId).markRecalled(event.chatId, event.messageId);
       await this.evidence.redact(event.chatId, event.messageId);
       await this.tasks.redactMessage(event.chatId, event.messageId);
     }

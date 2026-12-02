@@ -186,6 +186,16 @@ export class MessageArchive {
     return result.reverse();
   }
 
+  markRecalled(chatId: string, messageId: string): void {
+    this.db
+      .prepare(
+        `UPDATE messages
+         SET text = ?, attachments_json = ?, updated_at = ?
+         WHERE chat_id = ? AND message_id = ?`,
+      )
+      .run("[已撤回]", "[]", Date.now(), chatId, messageId);
+  }
+
   close(): void {
     this.db.close();
   }

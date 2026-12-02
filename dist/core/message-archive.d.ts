@@ -49,6 +49,7 @@ export declare class MessageArchive {
     find(chatId: string, messageIds: string[]): ArchivedMessage[];
     thread(chatId: string, threadId: string, limit?: number): ArchivedMessage[];
     replyChain(chatId: string, messageId: string, maxDepth?: number): ArchivedMessage[];
+    markRecalled(chatId: string, messageId: string): void;
     close(): void;
     private toMessage;
     private parseArray;
