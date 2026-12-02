@@ -925,14 +925,14 @@ export declare const AppConfigSchema: z.ZodObject<{
         summaryMinNewChars: z.ZodOptional<z.ZodNumber>;
         summaryMaxAgeMinutes: z.ZodOptional<z.ZodNumber>;
         summaryMaxChars: z.ZodDefault<z.ZodNumber>;
-        compactEveryMessages: z.ZodDefault<z.ZodNumber>;
+        compactEverySummaries: z.ZodDefault<z.ZodNumber>;
         timeoutMs: z.ZodDefault<z.ZodNumber>;
     }, "strip", z.ZodTypeAny, {
         enabled: boolean;
         timeoutMs: number;
         summaryEveryMessages: number;
         summaryMaxChars: number;
-        compactEveryMessages: number;
+        compactEverySummaries: number;
         summaryMinNewChars?: number | undefined;
         summaryMaxAgeMinutes?: number | undefined;
     }, {
@@ -942,7 +942,7 @@ export declare const AppConfigSchema: z.ZodObject<{
         summaryMinNewChars?: number | undefined;
         summaryMaxAgeMinutes?: number | undefined;
         summaryMaxChars?: number | undefined;
-        compactEveryMessages?: number | undefined;
+        compactEverySummaries?: number | undefined;
     }>>>;
     memory: z.ZodDefault<z.ZodObject<{
         enabled: z.ZodDefault<z.ZodBoolean>;
@@ -1548,7 +1548,7 @@ export declare const AppConfigSchema: z.ZodObject<{
         timeoutMs: number;
         summaryEveryMessages: number;
         summaryMaxChars: number;
-        compactEveryMessages: number;
+        compactEverySummaries: number;
         summaryMinNewChars?: number | undefined;
         summaryMaxAgeMinutes?: number | undefined;
     } | undefined;
@@ -1784,7 +1784,7 @@ export declare const AppConfigSchema: z.ZodObject<{
         summaryMinNewChars?: number | undefined;
         summaryMaxAgeMinutes?: number | undefined;
         summaryMaxChars?: number | undefined;
-        compactEveryMessages?: number | undefined;
+        compactEverySummaries?: number | undefined;
     } | undefined;
     memory?: {
         enabled?: boolean | undefined;

@@ -5136,7 +5136,7 @@ export class ProxyRuntime {
     }
     async maybeCompactGroupSession(chatId, sessionId) {
         const turns = (this.groupSessionTurns.get(chatId) ?? 0) + 1;
-        const threshold = this.config.groupSession?.compactEveryMessages ?? 24;
+        const threshold = this.config.groupSession?.compactEverySummaries ?? 24;
         if (turns < threshold) {
             this.groupSessionTurns.set(chatId, turns);
             return;
