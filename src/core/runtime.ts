@@ -5769,6 +5769,8 @@ function createFilterClient(options: RuntimeOptions, logger: Logger): LlmClient 
         primary,
         fallback,
         logger: logger.child("filter-fallback"),
+        primaryTimeoutMs: Math.min(config.filter.timeoutMs, 20_000),
+        fallbackTimeoutMs: Math.min(config.filter.timeoutMs, 60_000),
       });
     }
     return makeClient(primaryModel, config.filter.timeoutMs, "filter");

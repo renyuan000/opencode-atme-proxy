@@ -8,6 +8,8 @@ export interface FallbackLlmOptions {
   logger: Logger;
   blockAfter?: number;
   cooldownMs?: number;
+  primaryTimeoutMs?: number;
+  fallbackTimeoutMs?: number;
 }
 
 export class FallbackLlmClient implements LlmClient {
@@ -15,17 +17,48 @@ export class FallbackLlmClient implements LlmClient {
   private blockedUntil = 0;
   private readonly blockAfter: number;
   private readonly cooldownMs: number;
+  private readonly primaryTimeoutMs: number;
+  private readonly fallbackTimeoutMs: number;
 
   constructor(private readonly options: FallbackLlmOptions) {
     this.blockAfter = options.blockAfter ?? 2;
     this.cooldownMs = options.cooldownMs ?? 5 * 60_000;
+    this.primaryTimeoutMs = options.primaryTimeoutMs ?? 20_000;
+    this.fallbackTimeoutMs = options.fallbackTimeoutMs ?? 60_000;
+  }
+
+  private async withTimeout<T>(
+    promise: Promise<T>,
+    timeoutMs: number,
+    label: string,
+  ): Promise<T> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<T>((_, reject) => {
+          timer = setTimeout(() => {
+            const error = new Error(`${label} timed out after ${timeoutMs}ms`);
+            Object.assign(error, { kind: "model_timeout", timeoutMs });
+            reject(error);
+          }, timeoutMs);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   async complete(messages: LlmMessage[], signal?: AbortSignal): Promise<LlmCompletion> {
     const now = Date.now();
     if (this.failures < this.blockAfter || now >= this.blockedUntil) {
       try {
-        const completion = await this.options.primary.complete(messages, signal);
+        const completion = await this.withTimeout(
+          this.options.primary.complete(messages, signal),
+          this.primaryTimeoutMs,
+          "filter primary",
+        );
         this.failures = 0;
         this.blockedUntil = 0;
         return completion;
@@ -41,6 +74,10 @@ export class FallbackLlmClient implements LlmClient {
         });
       }
     }
-    return this.options.fallback.complete(messages, signal);
+    return this.withTimeout(
+      this.options.fallback.complete(messages, signal),
+      this.fallbackTimeoutMs,
+      "filter fallback",
+    );
   }
 }
