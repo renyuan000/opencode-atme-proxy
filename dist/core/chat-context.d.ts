@@ -11,6 +11,7 @@ export interface ContextMessage {
     threadId?: string;
     mentionMe: boolean;
     mentionBot: boolean;
+    addressedTo?: string[];
     attachments?: AttachmentRef[];
     origin?: ContextOrigin;
 }

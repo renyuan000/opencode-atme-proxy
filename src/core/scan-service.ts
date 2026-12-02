@@ -424,6 +424,17 @@ export class ScanService {
     if (message.sender.id === this.options.ownerOpenId()) return;
     const enriched = await this.enrichFile(message, true);
     if (await this.skipIrrelevantFile(message, enriched.text)) return;
+    if (this.isAddressedToOthers(enriched)) {
+      this.options.logger.info("skipped message addressed to other members", {
+        messageId: message.messageId,
+        chatId: message.chat.id,
+        addressedTo: enriched.mentions
+          .map((mention) => mention.id)
+          .filter((id) => id !== this.options.ownerOpenId() && id !== this.options.config.platforms.feishu.botOpenId),
+      });
+      await this.options.markProcessed(message);
+      return;
+    }
     const classification = await this.options.intentService.classifyOne(enriched, signal);
     if (!classification?.relevant) return;
     if (
@@ -474,6 +485,14 @@ export class ScanService {
     const accepted: IncomingMessage[] = [];
     for (const message of enrichedAll) {
       if (await this.skipIrrelevantFile(message, message.text)) continue;
+      if (this.isAddressedToOthers(message)) {
+        this.options.logger.info("skipped message addressed to other members", {
+          messageId: message.messageId,
+          chatId: message.chat.id,
+        });
+        await this.options.markProcessed(message);
+        continue;
+      }
       accepted.push(message);
     }
     if (accepted.length === 0) return;
@@ -769,6 +788,13 @@ export class ScanService {
       // keep id as last resort
     }
     return "成员";
+  }
+
+  private isAddressedToOthers(message: IncomingMessage): boolean {
+    const ownerId = this.options.ownerOpenId();
+    const botId = this.options.config.platforms.feishu.botOpenId;
+    const ids = message.mentions.map((mention) => mention.id).filter(Boolean);
+    return ids.length > 0 && !ids.includes(ownerId ?? "") && !ids.includes(botId ?? "");
   }
 
   private hasMedia(message: IncomingMessage): boolean {

@@ -106,6 +106,9 @@ export class MessageIngress {
           ...(message.threadId ? { threadId: message.threadId } : {}),
           mentionMe,
           mentionBot,
+          ...(this.otherMentionIds(message).length > 0
+            ? { addressedTo: this.otherMentionIds(message) }
+            : {}),
           ...(message.attachments ? { attachments: message.attachments } : {}),
           origin,
         },
@@ -159,6 +162,14 @@ export class MessageIngress {
   private isMediaMessage(message: IncomingMessage): boolean {
     if ((message.attachments?.length ?? 0) > 0) return true;
     return /\[(图片|文件|视频|音频)[^\]]*未解析\]/.test(message.text);
+  }
+
+  private otherMentionIds(message: IncomingMessage): string[] {
+    const ownerId = this.options.ownerOpenId();
+    const botId = this.options.botOpenId();
+    return message.mentions
+      .map((mention) => mention.id)
+      .filter((id) => id && id !== ownerId && id !== botId);
   }
 
   private isMentionMe(message: IncomingMessage): boolean {
