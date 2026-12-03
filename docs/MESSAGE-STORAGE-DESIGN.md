@@ -200,7 +200,7 @@ message_id / at
 
 正常情况下消息都有 `at`。
 
-只有平台撤回事件、旧引用缺 `quote_at` 等边界情况，可能只有 `message_id` 和事件时间；这时扫描当前季度 + 最近季度 + legacy fallback。当前规模每个聊天一年只有 4 个季度库，扫描成本很低，不需要为此引入 `message_index`。
+只有平台撤回事件、旧引用缺 `quote_at` 等边界情况，可能只有 `message_id` 和事件时间；这时扫描当前季度 + 最近季度。旧 `cache/messages.db` 只用于迁移校验，不参与运行时读取。当前规模每个聊天一年只有 4 个季度库，扫描成本很低，不需要为此引入 `message_index`。
 
 ### 6.2 跨聊天引用
 
@@ -368,7 +368,7 @@ recalled / deleted
 
 ```text
 groups/<群>/messages/<year>/qN.db   新消息（按年/季拆分）
-groups/<群>/cache/messages.db       旧库文件保留，不再读取，待删除
+groups/<群>/cache/messages.db       旧库文件保留，仅迁移校验，待删除
 groups/<群>/cache/state.db          任务、事件、通知
 groups/<群>/pending.json            待审批（部分，待迁入 state.db）
 groups/<群>/approvals/*.json        审批（部分，待迁入 state.db）

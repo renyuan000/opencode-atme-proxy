@@ -111,16 +111,16 @@ export declare class ScopedMessageArchives {
     close(): void;
 }
 /**
- * Routes a chat's messages into year/quarter SQLite files while keeping the
- * existing single-file archive as a read-only legacy fallback during migration.
+ * Routes a chat's messages into year/quarter SQLite files.
+ * The legacy single-file archive is opened only to perform a one-time migration.
  */
 export declare class QuarterMessageArchive {
     private readonly dir;
     private readonly chatId;
     private readonly logger;
     private readonly dbs;
-    private readonly legacy?;
-    constructor(dir: string, chatId: string, logger?: Logger, legacyPath?: string);
+    private legacy?;
+    constructor(dir: string, chatId: string, logger?: Logger, legacyPath?: string, legacyRead?: boolean);
     private quarterPath;
     private dbForQuarter;
     private dbForAt;

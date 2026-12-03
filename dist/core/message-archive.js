@@ -362,7 +362,7 @@ export class ScopedMessageArchives {
         if (existing)
             return existing;
         const dir = this.layout.dirFor(chatId);
-        const store = new QuarterMessageArchive(join(dir, "messages"), chatId, this.logger.child(chatId));
+        const store = new QuarterMessageArchive(join(dir, "messages"), chatId, this.logger.child(chatId), join(dir, "cache", "messages.db"), false);
         this.stores.set(chatId, store);
         return store;
     }
@@ -373,8 +373,8 @@ export class ScopedMessageArchives {
     }
 }
 /**
- * Routes a chat's messages into year/quarter SQLite files while keeping the
- * existing single-file archive as a read-only legacy fallback during migration.
+ * Routes a chat's messages into year/quarter SQLite files.
+ * The legacy single-file archive is opened only to perform a one-time migration.
  */
 export class QuarterMessageArchive {
     dir;
@@ -382,7 +382,7 @@ export class QuarterMessageArchive {
     logger;
     dbs = new Map();
     legacy;
-    constructor(dir, chatId, logger = createLogger({ scope: "quarter-message-archive" }), legacyPath) {
+    constructor(dir, chatId, logger = createLogger({ scope: "quarter-message-archive" }), legacyPath, legacyRead = true) {
         this.dir = dir;
         this.chatId = chatId;
         this.logger = logger;
@@ -404,6 +404,10 @@ export class QuarterMessageArchive {
                         error: String(error),
                     });
                 }
+            }
+            if (!legacyRead) {
+                this.legacy.close();
+                this.legacy = undefined;
             }
         }
     }
