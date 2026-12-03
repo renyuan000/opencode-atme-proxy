@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createLogger } from "./logger.js";
 export function quarterForTimestamp(at) {
@@ -150,6 +150,24 @@ export class MessageArchive {
           addressed_to_json, attachments_json, trace_id, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'outbound', ?, ?, ?, ?, '[]', '[]', '[]', '[]', ?, ?)`)
             .run(input.chatId, input.messageId, input.platform, input.senderId ?? "bot", input.senderName ?? "机器人", input.text, input.at ?? now, now, this.nextSeq(input.chatId), input.replyToMessageId ?? null, input.chatId, input.threadId ?? null, input.sourceMessageId ?? null, input.traceId ?? null, now);
+    }
+    importArchived(message) {
+        const exists = this.db
+            .prepare("SELECT 1 FROM messages WHERE chat_id = ? AND message_id = ?")
+            .get(message.chatId, message.messageId);
+        if (exists)
+            return;
+        this.db
+            .prepare(`INSERT OR IGNORE INTO messages(
+          chat_id, message_id, platform, sender_id, sender_name, text, at,
+          received_at, seq, direction, reply_to_message_id, reply_to_chat_id,
+          thread_id, source_message_id, mentions_json, mention_names_json,
+          addressed_to_json, attachments_json, quote_message_id, quote_chat_id,
+          quote_platform, quote_sender_id, quote_sender_name, quote_text,
+          quote_at, quote_invalidated_at, trace_id, original_text, recalled_at,
+          deleted_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+            .run(message.chatId, message.messageId, message.platform, message.senderId, message.senderName ?? null, message.text, message.at, message.receivedAt, message.seq, message.direction, message.replyToMessageId ?? null, message.replyToChatId ?? null, message.threadId ?? null, message.sourceMessageId ?? null, JSON.stringify(message.mentions), JSON.stringify(message.mentionNames), JSON.stringify(message.addressedTo), JSON.stringify(message.attachments), message.quote?.messageId ?? null, message.quote?.chatId ?? null, message.quote?.platform ?? null, message.quote?.senderId ?? null, message.quote?.senderName ?? null, message.quote?.text ?? null, message.quote?.at ?? null, message.quoteInvalidatedAt ?? null, message.traceId ?? null, message.originalText ?? null, message.recalledAt ?? null, message.deletedAt ?? null, Date.now());
     }
     attachQuote(chatId, messageId, quote) {
         this.db
@@ -371,6 +389,22 @@ export class QuarterMessageArchive {
         mkdirSync(dir, { recursive: true });
         if (legacyPath && existsSync(legacyPath)) {
             this.legacy = new MessageArchive(legacyPath, logger);
+            const marker = join(dir, ".legacy-migrated");
+            if (!existsSync(marker)) {
+                try {
+                    for (const message of this.legacy.recent(chatId, 1_000_000)) {
+                        this.dbForAt(message.at).importArchived(message);
+                    }
+                    writeFileSync(marker, new Date().toISOString(), "utf8");
+                    logger.info("legacy message archive migrated", { chatId });
+                }
+                catch (error) {
+                    logger.warn("legacy message archive migration failed", {
+                        chatId,
+                        error: String(error),
+                    });
+                }
+            }
         }
     }
     quarterPath(quarter) {

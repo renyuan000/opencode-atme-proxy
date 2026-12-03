@@ -86,6 +86,7 @@ export declare class MessageArchive {
         sourceMessageId?: string;
         traceId?: string;
     }): void;
+    importArchived(message: ArchivedMessage): void;
     attachQuote(chatId: string, messageId: string, quote: QuoteSnapshot): void;
     recent(chatId: string, limit?: number, since?: number): ArchivedMessage[];
     find(chatId: string, messageIds: string[]): ArchivedMessage[];

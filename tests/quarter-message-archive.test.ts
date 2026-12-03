@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { QuarterMessageArchive } from "../src/core/message-archive.js";
+import { MessageArchive, QuarterMessageArchive } from "../src/core/message-archive.js";
 
 const logger = {
   info() {},
@@ -28,6 +28,38 @@ function message(id: string, text: string, at: number): any {
     rawType: "text",
   };
 }
+
+test("migrates a legacy single-file archive once", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-quarter-legacy-"));
+  try {
+    const legacyPath = join(dir, "cache", "messages.db");
+    const legacy = new MessageArchive(legacyPath, logger as never);
+    legacy.append(message("m1", "legacy", Date.UTC(2026, 1, 1)));
+    legacy.close();
+    const archive = new QuarterMessageArchive(
+      join(dir, "messages"),
+      "chat",
+      logger as never,
+      legacyPath,
+    );
+    assert.equal(archive.find("chat", ["m1"])[0]?.text, "legacy");
+    assert.deepEqual(
+      (await readdir(join(dir, "messages", "2026"))).filter((file) => file.endsWith(".db")),
+      ["q1.db"],
+    );
+    archive.close();
+    const reopened = new QuarterMessageArchive(
+      join(dir, "messages"),
+      "chat",
+      logger as never,
+      legacyPath,
+    );
+    assert.equal(reopened.recent("chat", 10).length, 1);
+    reopened.close();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 test("routes messages into lowercase year/quarter databases", async () => {
   const dir = await mkdtemp(join(tmpdir(), "atme-quarter-archive-"));

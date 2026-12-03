@@ -786,3 +786,13 @@ P0-5  清理、VACUUM、跨季度补链
 - 季度封存/目录索引
 - 跨季度引用远程补链
 - `VACUUM` 按季度执行
+
+### 2026-12-03 旧库迁移
+
+- `QuarterMessageArchive` 首次打开时自动迁移 `cache/messages.db`
+- 按消息 `at` 写入对应季度 DB
+- 保留引用、方向、撤回/删除、trace、原始文本等字段
+- 迁移完成后写 `.legacy-migrated`
+- 旧库暂时保留作为只读 fallback
+- 迁移测试通过
+- 测试 247/247
