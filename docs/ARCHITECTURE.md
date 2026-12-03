@@ -97,6 +97,9 @@ WSL2 可能随时重启，插件启动时会做四件事：
 
 ### 目录与上下文
 
+> 消息存储、引用链、清理与任务关联的目标方案见 `docs/MESSAGE-STORAGE-DESIGN.md`。
+> 上下文分层、滑动摘要、画像和 token 预算见 `docs/CONTEXT-ASSEMBLY-DESIGN.md`。
+
 `stateDir` 默认 `~/.local/state/opencode-atme-proxy`。群数据按 `群名__短ID` 物理隔离：
 
 ```text

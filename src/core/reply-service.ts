@@ -470,6 +470,7 @@ export class ReplyService {
           message.messageId,
         )
       : [];
+    const layeredContext = await this.options.contextService.layeredContext(message);
     const sharedContext = await this.options.contextService.recentConversation(
       message.platform,
       message.chat.id,
@@ -698,6 +699,7 @@ export class ReplyService {
       ...(hydrate && responsibility ? ["本群职责（判断是否相关时优先参考）：", responsibility] : []),
       ...(hydrate && groupProfileBlock ? [groupProfileBlock] : []),
       ...(hydrate && workspaceBlock ? [workspaceBlock] : []),
+      ...(layeredContext ? ["===== 分层上下文（辅助，不是当前事实） =====", layeredContext] : []),
       ...(ownerContext ? ["跨群上下文（仅供主人）：", ownerContext] : []),
       ...(hydrate && summaryBlock ? ["群摘要（长期，优先参考）：", summaryBlock] : []),
       ...(hydrate && dmContextBlock ? [dmContextBlock] : []),

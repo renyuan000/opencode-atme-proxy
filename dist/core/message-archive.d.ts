@@ -1,6 +1,7 @@
 import type { GroupStateLayout } from "./group-state.js";
 import type { Logger } from "./logger.js";
 import type { IncomingMessage } from "./types.js";
+export declare function quarterForTimestamp(at: number): string;
 export interface QuoteSnapshot {
     messageId: string;
     chatId?: string;

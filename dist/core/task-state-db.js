@@ -115,6 +115,34 @@ export class TaskStateDb {
       );
       CREATE INDEX IF NOT EXISTS idx_outbox_pending
         ON outbox(status, next_at);
+      CREATE TABLE IF NOT EXISTS message_index (
+        message_id TEXT PRIMARY KEY,
+        at INTEGER NOT NULL,
+        quarter TEXT NOT NULL,
+        direction TEXT NOT NULL,
+        trace_id TEXT,
+        deleted_at INTEGER,
+        recalled_at INTEGER,
+        purged_at INTEGER,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_message_index_at
+        ON message_index(at);
+      CREATE INDEX IF NOT EXISTS idx_message_index_trace
+        ON message_index(trace_id);
+      CREATE TABLE IF NOT EXISTS message_events (
+        event_id TEXT PRIMARY KEY,
+        message_id TEXT NOT NULL,
+        type TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        actor_id TEXT,
+        payload TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_message_events_message
+        ON message_events(message_id, at);
+      CREATE INDEX IF NOT EXISTS idx_message_events_type
+        ON message_events(type, at);
     `);
         this.ensureTaskColumns();
         this.ensureTombstoneColumns();
@@ -573,6 +601,67 @@ export class TaskStateDb {
     }
     async backup(path) {
         await this.db.backup(path);
+    }
+    indexMessage(input) {
+        const now = Date.now();
+        this.db
+            .prepare(`INSERT INTO message_index(message_id, at, quarter, direction, trace_id, deleted_at, recalled_at, purged_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(message_id) DO UPDATE SET
+           at = excluded.at,
+           quarter = excluded.quarter,
+           direction = excluded.direction,
+           trace_id = COALESCE(excluded.trace_id, message_index.trace_id),
+           deleted_at = COALESCE(excluded.deleted_at, message_index.deleted_at),
+           recalled_at = COALESCE(excluded.recalled_at, message_index.recalled_at),
+           purged_at = COALESCE(excluded.purged_at, message_index.purged_at),
+           updated_at = excluded.updated_at`)
+            .run(input.messageId, input.at, input.quarter, input.direction, input.traceId ?? null, input.deletedAt ?? null, input.recalledAt ?? null, input.purgedAt ?? null, now);
+    }
+    getMessageIndex(messageId) {
+        const row = this.db
+            .prepare("SELECT * FROM message_index WHERE message_id = ?")
+            .get(messageId);
+        if (!row)
+            return undefined;
+        return {
+            messageId: String(row.message_id),
+            at: Number(row.at),
+            quarter: String(row.quarter),
+            direction: row.direction === "outbound" ? "outbound" : "inbound",
+            ...(typeof row.trace_id === "string" ? { traceId: row.trace_id } : {}),
+            ...(typeof row.deleted_at === "number" ? { deletedAt: row.deleted_at } : {}),
+            ...(typeof row.recalled_at === "number" ? { recalledAt: row.recalled_at } : {}),
+            ...(typeof row.purged_at === "number" ? { purgedAt: row.purged_at } : {}),
+        };
+    }
+    recordMessageEvent(input) {
+        this.db
+            .prepare("INSERT OR IGNORE INTO message_events(event_id, message_id, type, at, actor_id, payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+            .run(input.eventId, input.messageId, input.type, input.at, input.actorId ?? null, input.payload === undefined ? null : JSON.stringify(input.payload), Date.now());
+    }
+    messageEvents(messageId) {
+        const rows = this.db
+            .prepare("SELECT * FROM message_events WHERE message_id = ? ORDER BY at")
+            .all(messageId);
+        return rows.map((row) => ({
+            eventId: String(row.event_id),
+            messageId: String(row.message_id),
+            type: String(row.type),
+            at: Number(row.at),
+            ...(typeof row.actor_id === "string" ? { actorId: row.actor_id } : {}),
+            ...(typeof row.payload === "string" ? { payload: JSON.parse(row.payload) } : {}),
+        }));
+    }
+    markMessageState(messageId, state) {
+        this.db
+            .prepare(`UPDATE message_index SET
+          deleted_at = COALESCE(?, deleted_at),
+          recalled_at = COALESCE(?, recalled_at),
+          purged_at = COALESCE(?, purged_at),
+          updated_at = ?
+         WHERE message_id = ?`)
+            .run(state.deletedAt ?? null, state.recalledAt ?? null, state.purgedAt ?? null, Date.now(), messageId);
     }
     close() {
         this.db.close();

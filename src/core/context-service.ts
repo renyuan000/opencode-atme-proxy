@@ -21,6 +21,23 @@ export interface ContextServiceOptions {
     recent(chatId: string, limit: number, since?: number): ArchivedMessage[];
     replyChain(chatId: string, messageId: string, maxDepth?: number): ArchivedMessage[];
   } | undefined;
+  groupProfileFor?(chatId: string):
+    | {
+        summary?: string;
+        product?: string;
+        features?: string[];
+        ownerDirection?: string;
+        ownerKeywords?: string[];
+      }
+    | undefined;
+  memberProfileFor?(chatId: string, userId: string):
+    | {
+        names?: string[];
+        summary?: string;
+        profile?: string;
+        roleHint?: string;
+      }
+    | undefined;
 }
 
 export interface AnalysisContext {
@@ -59,6 +76,51 @@ export class ContextService {
 
   summaryText(_platform: string, _chatId: string): string {
     return "";
+  }
+
+  async layeredContext(message: IncomingMessage): Promise<string> {
+    if (!this.options.config.context.enabled) return "";
+    const blocks: string[] = [];
+    const group = this.options.groupProfileFor?.(message.chat.id);
+    if (group) {
+      const backbone = [
+        group.product ? `产品：${group.product}` : "",
+        group.summary && !group.summary.startsWith("[待识别]") ? `职责：${group.summary}` : "",
+        group.ownerDirection ? `owner 方向：${group.ownerDirection}` : "",
+        group.features?.length ? `核心能力：${group.features.slice(0, 8).join("、")}` : "",
+        group.ownerKeywords?.length ? `owner 关注：${group.ownerKeywords.slice(0, 8).join("、")}` : "",
+      ].filter(Boolean);
+      if (backbone.length > 0) blocks.push(["群主心骨：", ...backbone.map((line) => `- ${line}`)].join("\n"));
+    }
+    const related = new Map<string, NonNullable<ReturnType<NonNullable<ContextServiceOptions["memberProfileFor"]>>>>();
+    for (const userId of [message.sender.id, ...message.mentions.map((mention) => mention.id)]) {
+      if (!userId || related.has(userId)) continue;
+      const profile = this.options.memberProfileFor?.(message.chat.id, userId);
+      if (profile) related.set(userId, profile);
+      if (related.size >= 3) break;
+    }
+    if (related.size > 0) {
+      const lines: string[] = [];
+      for (const [userId, profile] of related) {
+        const name = profile.names?.at(-1) ?? userId;
+        const detail = [profile.roleHint, profile.summary, profile.profile].filter(Boolean).join("；");
+        if (detail) lines.push(`- ${name}：${detail}`);
+      }
+      if (lines.length > 0) blocks.push(["相关成员画像（辅助，不是当前事实）：", ...lines].join("\n"));
+    }
+    const tasks = await this.options.tasks.list();
+    const open = tasks
+      .filter(
+        (task) =>
+          task.platform === message.platform &&
+          task.chatId === message.chat.id &&
+          !task.archivedAt &&
+          ["candidate", "analyzing", "needs_info", "awaiting_approval", "approved", "executing", "verifying"].includes(task.state),
+      )
+      .slice(-5)
+      .map((task) => `- ${task.state}｜${truncate(task.title, 100)}｜${task.id}`);
+    if (open.length > 0) blocks.push(["未关闭任务：", ...open].join("\n"));
+    return truncate(blocks.join("\n"), 1600);
   }
 
   async archivedQuote(message: IncomingMessage): Promise<string[]> {

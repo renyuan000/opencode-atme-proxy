@@ -24,6 +24,24 @@ export interface TaskNotification {
     sourceUrl?: string;
     createdAt: number;
 }
+export interface MessageIndexRecord {
+    messageId: string;
+    at: number;
+    quarter: string;
+    direction: "inbound" | "outbound";
+    traceId?: string;
+    deletedAt?: number;
+    recalledAt?: number;
+    purgedAt?: number;
+}
+export interface MessageEventRecord {
+    eventId: string;
+    messageId: string;
+    type: "recall" | "delete" | "correct" | "purge";
+    at: number;
+    actorId?: string;
+    payload?: unknown;
+}
 export interface TaskTombstoneRecord {
     taskId: string;
     chatId: string;
@@ -116,5 +134,14 @@ export declare class TaskStateDb {
         events: number;
     };
     backup(path: string): Promise<void>;
+    indexMessage(input: MessageIndexRecord): void;
+    getMessageIndex(messageId: string): MessageIndexRecord | undefined;
+    recordMessageEvent(input: MessageEventRecord): void;
+    messageEvents(messageId: string): MessageEventRecord[];
+    markMessageState(messageId: string, state: {
+        deletedAt?: number;
+        recalledAt?: number;
+        purgedAt?: number;
+    }): void;
     close(): void;
 }

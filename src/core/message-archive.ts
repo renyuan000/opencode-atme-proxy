@@ -6,6 +6,13 @@ import type { Logger } from "./logger.js";
 import { createLogger } from "./logger.js";
 import type { IncomingMessage } from "./types.js";
 
+export function quarterForTimestamp(at: number): string {
+  const utc8 = new Date(at + 8 * 3600_000);
+  const year = utc8.getUTCFullYear();
+  const quarter = Math.floor(utc8.getUTCMonth() / 3) + 1;
+  return `${year}-q${quarter}`;
+}
+
 export interface QuoteSnapshot {
   messageId: string;
   chatId?: string;

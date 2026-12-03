@@ -19,6 +19,19 @@ export interface ContextServiceOptions {
         recent(chatId: string, limit: number, since?: number): ArchivedMessage[];
         replyChain(chatId: string, messageId: string, maxDepth?: number): ArchivedMessage[];
     } | undefined;
+    groupProfileFor?(chatId: string): {
+        summary?: string;
+        product?: string;
+        features?: string[];
+        ownerDirection?: string;
+        ownerKeywords?: string[];
+    } | undefined;
+    memberProfileFor?(chatId: string, userId: string): {
+        names?: string[];
+        summary?: string;
+        profile?: string;
+        roleHint?: string;
+    } | undefined;
 }
 export interface AnalysisContext {
     sourceMessages: string[];
@@ -36,6 +49,7 @@ export declare class ContextService {
     constructor(options: ContextServiceOptions);
     memoryBlock(platform: string, chatId: string | undefined, text: string): string;
     summaryText(_platform: string, _chatId: string): string;
+    layeredContext(message: IncomingMessage): Promise<string>;
     archivedQuote(message: IncomingMessage): Promise<string[]>;
     recentConversation(platform: string, chatId: string, excludeMessageId?: string, limit?: number): Promise<string[]>;
     quotedContext(message: IncomingMessage): Promise<string[]>;

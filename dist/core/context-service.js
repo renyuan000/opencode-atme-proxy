@@ -23,6 +23,55 @@ export class ContextService {
     summaryText(_platform, _chatId) {
         return "";
     }
+    async layeredContext(message) {
+        if (!this.options.config.context.enabled)
+            return "";
+        const blocks = [];
+        const group = this.options.groupProfileFor?.(message.chat.id);
+        if (group) {
+            const backbone = [
+                group.product ? `产品：${group.product}` : "",
+                group.summary && !group.summary.startsWith("[待识别]") ? `职责：${group.summary}` : "",
+                group.ownerDirection ? `owner 方向：${group.ownerDirection}` : "",
+                group.features?.length ? `核心能力：${group.features.slice(0, 8).join("、")}` : "",
+                group.ownerKeywords?.length ? `owner 关注：${group.ownerKeywords.slice(0, 8).join("、")}` : "",
+            ].filter(Boolean);
+            if (backbone.length > 0)
+                blocks.push(["群主心骨：", ...backbone.map((line) => `- ${line}`)].join("\n"));
+        }
+        const related = new Map();
+        for (const userId of [message.sender.id, ...message.mentions.map((mention) => mention.id)]) {
+            if (!userId || related.has(userId))
+                continue;
+            const profile = this.options.memberProfileFor?.(message.chat.id, userId);
+            if (profile)
+                related.set(userId, profile);
+            if (related.size >= 3)
+                break;
+        }
+        if (related.size > 0) {
+            const lines = [];
+            for (const [userId, profile] of related) {
+                const name = profile.names?.at(-1) ?? userId;
+                const detail = [profile.roleHint, profile.summary, profile.profile].filter(Boolean).join("；");
+                if (detail)
+                    lines.push(`- ${name}：${detail}`);
+            }
+            if (lines.length > 0)
+                blocks.push(["相关成员画像（辅助，不是当前事实）：", ...lines].join("\n"));
+        }
+        const tasks = await this.options.tasks.list();
+        const open = tasks
+            .filter((task) => task.platform === message.platform &&
+            task.chatId === message.chat.id &&
+            !task.archivedAt &&
+            ["candidate", "analyzing", "needs_info", "awaiting_approval", "approved", "executing", "verifying"].includes(task.state))
+            .slice(-5)
+            .map((task) => `- ${task.state}｜${truncate(task.title, 100)}｜${task.id}`);
+        if (open.length > 0)
+            blocks.push(["未关闭任务：", ...open].join("\n"));
+        return truncate(blocks.join("\n"), 1600);
+    }
     async archivedQuote(message) {
         if (!this.options.config.context.enabled)
             return [];

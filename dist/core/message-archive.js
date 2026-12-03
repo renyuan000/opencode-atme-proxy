@@ -2,6 +2,12 @@ import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createLogger } from "./logger.js";
+export function quarterForTimestamp(at) {
+    const utc8 = new Date(at + 8 * 3600_000);
+    const year = utc8.getUTCFullYear();
+    const quarter = Math.floor(utc8.getUTCMonth() / 3) + 1;
+    return `${year}-q${quarter}`;
+}
 export class MessageArchive {
     logger;
     db;
