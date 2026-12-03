@@ -222,6 +222,7 @@ export declare class ProxyRuntime {
     private handlePolledBatch;
     private maybeRefreshMemberProfiles;
     private maybeRefreshRollingContext;
+    private invalidateQuoteSources;
     private backfillMessageArchives;
     private archiveGroupMessage;
     private attachArchivedQuote;

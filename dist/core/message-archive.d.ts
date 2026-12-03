@@ -41,6 +41,7 @@ export interface ArchivedMessage {
     originalText?: string;
     recalledAt?: number;
     deletedAt?: number;
+    quoteInvalidatedAt?: number;
 }
 export declare class MessageArchive {
     private readonly logger;
@@ -90,6 +91,8 @@ export declare class MessageArchive {
     find(chatId: string, messageIds: string[]): ArchivedMessage[];
     thread(chatId: string, threadId: string, limit?: number): ArchivedMessage[];
     replyChain(chatId: string, messageId: string, maxDepth?: number): ArchivedMessage[];
+    clearQuoteSources(quoteChatId: string, messageIds: string[], at?: number): void;
+    vacuum(): void;
     prune(chatId: string, before: number, keep?: Set<string>): string[];
     markRecalled(chatId: string, messageId: string): void;
     markDeleted(chatId: string, messageId: string): void;

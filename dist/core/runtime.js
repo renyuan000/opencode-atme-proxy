@@ -1402,6 +1402,7 @@ export class ProxyRuntime {
                 archive.markDeleted(event.chatId, event.messageId);
             else
                 archive.markRecalled(event.chatId, event.messageId);
+            this.invalidateQuoteSources(event.chatId, [event.messageId]);
             await this.rollingContext.forChat(event.chatId).invalidateSource(event.messageId);
             await this.evidence.redact(event.chatId, event.messageId);
             await this.tasks.redactMessage(event.chatId, event.messageId);
@@ -2586,6 +2587,8 @@ export class ProxyRuntime {
                 .prune(info.chatId, cutoff, keep);
             if (removed.length > 0) {
                 this.taskLinks.database(info.chatId).markMessagesPurged(removed, now);
+                this.invalidateQuoteSources(info.chatId, removed);
+                this.messageArchives.forChat(info.chatId).vacuum();
                 this.logger.info("message retention pruned", {
                     chatId: info.chatId,
                     removed: removed.length,
@@ -4430,6 +4433,15 @@ export class ProxyRuntime {
         finally {
             clearTimeout(timer);
             this.rollingRefreshing.delete(chatId);
+        }
+    }
+    invalidateQuoteSources(quoteChatId, messageIds) {
+        if (messageIds.length === 0)
+            return;
+        for (const info of this.groupState.all()) {
+            this.messageArchives
+                .forChat(info.chatId)
+                .clearQuoteSources(quoteChatId, messageIds);
         }
     }
     backfillMessageArchives() {

@@ -110,6 +110,30 @@ test("stores quote snapshots, cross-chat source and outbound replies", async () 
   }
 });
 
+test("invalidates quote snapshots when the source is removed", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-message-archive-quote-invalid-"));
+  try {
+    const archive = new MessageArchive(join(dir, "messages.db"), logger as never);
+    archive.append(message("m1", "引用", 200, { replyToMessageId: "src" }), [], {
+      quote: {
+        messageId: "src",
+        chatId: "other",
+        platform: "feishu",
+        senderId: "u2",
+        text: "原始内容",
+        at: 100,
+      },
+    });
+    archive.clearQuoteSources("other", ["src"]);
+    const row = archive.find("chat", ["m1"])[0];
+    assert.equal(row?.quote, undefined);
+    assert.equal(row?.quoteInvalidatedAt != null, true);
+    archive.close();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("prunes old messages while keeping referenced ids", async () => {
   const dir = await mkdtemp(join(tmpdir(), "atme-message-archive-prune-"));
   try {

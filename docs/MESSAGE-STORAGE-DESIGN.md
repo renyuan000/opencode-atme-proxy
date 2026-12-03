@@ -753,3 +753,18 @@ P0-5  清理、VACUUM、跨季度补链
 - 季度 DB 拆分
 - `VACUUM` / WAL checkpoint
 - 清理后的来源上下文提示
+
+### 2026-12-03 引用失效与 VACUUM
+
+- 新增 `quote_invalidated_at`
+- 消息撤回/删除时，跨聊天引用快照同步失效
+- retention 清理后，跨聊天引用快照同步失效
+- 清理后对当前消息库执行 `wal_checkpoint(TRUNCATE)` + `VACUUM`
+- 新增回归测试
+- 测试 245/245
+
+仍需：
+
+- 季度 DB 拆分
+- 清理后的来源上下文提示
+- 修正回复 `replaces_message_id`

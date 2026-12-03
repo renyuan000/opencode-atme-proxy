@@ -43,6 +43,7 @@ export class MessageArchive {
         quote_sender_name TEXT,
         quote_text TEXT,
         quote_at INTEGER,
+        quote_invalidated_at INTEGER,
         trace_id TEXT,
         original_text TEXT,
         recalled_at INTEGER,
@@ -83,6 +84,7 @@ export class MessageArchive {
             ["quote_sender_name", "TEXT"],
             ["quote_text", "TEXT"],
             ["quote_at", "INTEGER"],
+            ["quote_invalidated_at", "INTEGER"],
             ["trace_id", "TEXT"],
             ["original_text", "TEXT"],
             ["recalled_at", "INTEGER"],
@@ -206,6 +208,26 @@ export class MessageArchive {
         }
         return result.reverse();
     }
+    clearQuoteSources(quoteChatId, messageIds, at = Date.now()) {
+        if (messageIds.length === 0)
+            return;
+        const update = this.db.prepare(`UPDATE messages SET
+        quote_text = NULL,
+        quote_sender_id = NULL,
+        quote_sender_name = NULL,
+        quote_invalidated_at = ?,
+        updated_at = ?
+       WHERE quote_chat_id = ? AND quote_message_id = ?`);
+        const transaction = this.db.transaction((ids) => {
+            for (const id of ids)
+                update.run(at, at, quoteChatId, id);
+        });
+        transaction(messageIds);
+    }
+    vacuum() {
+        this.db.pragma("wal_checkpoint(TRUNCATE)");
+        this.db.exec("VACUUM");
+    }
     prune(chatId, before, keep = new Set()) {
         const rows = this.db
             .prepare("SELECT message_id FROM messages WHERE chat_id = ? AND at < ?")
@@ -288,6 +310,9 @@ export class MessageArchive {
             ...(typeof row.original_text === "string" ? { originalText: row.original_text } : {}),
             ...(typeof row.recalled_at === "number" ? { recalledAt: row.recalled_at } : {}),
             ...(typeof row.deleted_at === "number" ? { deletedAt: row.deleted_at } : {}),
+            ...(typeof row.quote_invalidated_at === "number"
+                ? { quoteInvalidatedAt: row.quote_invalidated_at }
+                : {}),
         };
     }
     parseArray(value) {
