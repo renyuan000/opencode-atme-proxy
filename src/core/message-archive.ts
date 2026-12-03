@@ -579,7 +579,6 @@ export class ScopedMessageArchives {
       join(dir, "messages"),
       chatId,
       this.logger.child(chatId),
-      join(dir, "cache", "messages.db"),
     );
     this.stores.set(chatId, store);
     return store;

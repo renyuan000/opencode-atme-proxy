@@ -198,11 +198,9 @@ message_id / at
   -> recent / find / replyChain
 ```
 
-如果只有 `message_id`、没有 `at`：
+正常情况下消息都有 `at`。
 
-- 扫描当前季度 + 最近季度 + legacy fallback
-- 当前规模每个聊天一年只有 4 个季度库，扫描成本很低
-- 不为这种情况引入 `message_index`
+只有平台撤回事件、旧引用缺 `quote_at` 等边界情况，可能只有 `message_id` 和事件时间；这时扫描当前季度 + 最近季度 + legacy fallback。当前规模每个聊天一年只有 4 个季度库，扫描成本很低，不需要为此引入 `message_index`。
 
 ### 6.2 跨聊天引用
 
@@ -355,7 +353,7 @@ recalled / deleted
 - `messages/<year>/<qn>.db` 分季
 - 季度消息库拆分与跨季度路由
 - 消息清理/retention/purge
-- legacy `cache/messages.db` 一次性迁移
+- legacy `cache/messages.db` 一次性迁移并停止读取
 - 不依赖 `message_index` / `message_events`
 
 尚未实现：
@@ -370,7 +368,7 @@ recalled / deleted
 
 ```text
 groups/<群>/messages/<year>/qN.db   新消息（按年/季拆分）
-groups/<群>/cache/messages.db       旧库 legacy fallback
+groups/<群>/cache/messages.db       旧库文件保留，不再读取，待删除
 groups/<群>/cache/state.db          任务、事件、通知
 groups/<群>/pending.json            待审批（部分，待迁入 state.db）
 groups/<群>/approvals/*.json        审批（部分，待迁入 state.db）
@@ -469,7 +467,7 @@ P2：
 
 ## 14. 当前剩余风险
 
-- legacy fallback 仍存在，迁移校验后才能下线
+- legacy `cache/messages.db` 文件仍保留，需确认后删除
 - `state.db` 仍在 `cache/state.db`
 - 跨季度远程补链未实现
 - 修正回复未实现

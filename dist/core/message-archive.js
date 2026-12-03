@@ -362,7 +362,7 @@ export class ScopedMessageArchives {
         if (existing)
             return existing;
         const dir = this.layout.dirFor(chatId);
-        const store = new QuarterMessageArchive(join(dir, "messages"), chatId, this.logger.child(chatId), join(dir, "cache", "messages.db"));
+        const store = new QuarterMessageArchive(join(dir, "messages"), chatId, this.logger.child(chatId));
         this.stores.set(chatId, store);
         return store;
     }
