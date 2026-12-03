@@ -61,6 +61,31 @@ export class ContextService {
     return "";
   }
 
+  async recentConversation(
+    platform: string,
+    chatId: string,
+    excludeMessageId?: string,
+    limit = 30,
+  ): Promise<string[]> {
+    const { config, chatContext } = this.options;
+    if (!config.context.enabled) return [];
+    const archive = this.options.archiveFor?.(chatId);
+    const archived = archive?.recent(chatId, limit + 1) ?? [];
+    const contextual = chatContext.recent(
+      `${platform}:${chatId}`,
+      limit + 1,
+      excludeMessageId,
+    );
+    const messages = archived.length > 0 ? archived : contextual;
+    return messages
+      .filter((message) => message.messageId !== excludeMessageId)
+      .slice(-limit)
+      .map((message) => {
+        const reply = message.replyToMessageId ? `（回复 ${message.replyToMessageId}）` : "";
+        return `- ${message.senderName ?? message.senderId}: ${truncateMiddle(message.text, 300)}${reply}`;
+      });
+  }
+
   async quotedContext(message: IncomingMessage): Promise<string[]> {
     if (!message.replyToMessageId && !message.threadId) return [];
     const chatKey = `${message.platform}:${message.chat.id}`;
@@ -196,13 +221,13 @@ export class ContextService {
         : chatContext.find(chatKey, task.messageIds ?? [])
       : [];
     const archivedRecent = archive && config.context.enabled && config.context.includeInAnalysis
-      ? archive.recent(task.chatId, 12)
+      ? archive.recent(task.chatId, 30)
       : [];
     const recent =
       config.context.enabled && config.context.includeInAnalysis
         ? archivedRecent.length > 0
           ? archivedRecent
-          : chatContext.recent(chatKey, 12)
+          : chatContext.recent(chatKey, 30)
         : [];
     const replyChain =
       archive && task.messageIds[0]
