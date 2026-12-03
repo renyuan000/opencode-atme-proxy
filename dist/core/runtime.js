@@ -48,7 +48,7 @@ import { JobStore } from "./job-store.js";
 import { ScopedGroupKnowledge } from "./group-knowledge.js";
 import { ScopedMemberProfiles } from "./member-profile.js";
 import { ScopedRollingContext } from "./rolling-context.js";
-import { quarterForTimestamp, ScopedMessageArchives } from "./message-archive.js";
+import { ScopedMessageArchives } from "./message-archive.js";
 import { OwnerAccessService } from "./owner-access-service.js";
 import { formatLocalTime, readJsonFile, sha256, toErrorMessage, redactPreview, truncate, truncateMiddle, writeJsonAtomic, } from "./util.js";
 const ASSISTANT_LABEL = "（助手代答）";
@@ -347,7 +347,7 @@ export class ProxyRuntime {
         this.groupKnowledge = new ScopedGroupKnowledge(this.groupState, this.logger.child("group-knowledge"));
         this.memberProfiles = new ScopedMemberProfiles(this.groupState, this.logger.child("member-profiles"));
         this.rollingContext = new ScopedRollingContext(this.groupState, this.logger.child("rolling-context"));
-        this.messageArchives = new ScopedMessageArchives(this.groupState, this.logger.child("message-archives"), (chatId, messageId) => this.taskLinks.database(chatId).getMessageIndex(messageId));
+        this.messageArchives = new ScopedMessageArchives(this.groupState, this.logger.child("message-archives"));
         this.ownerTargets = new OwnerTargetStore(join(this.stateDir, "owner-target.json"), this.logger.child("owner-target"));
         this.ownerDmAnchor = new DmAnchorStore(join(this.stateDir, "owner-dm-anchor.json"), this.logger.child("dm-anchor"));
         this.ownerAccess = new OwnerAccessService({
@@ -751,13 +751,6 @@ export class ProxyRuntime {
                     text: input.text,
                     replyToMessageId: input.replyToMessageId,
                     sourceMessageId: input.sourceMessageId,
-                    traceId: input.sourceMessageId ?? input.sentMessageId,
-                });
-                this.taskLinks.database(message.chat.id).indexMessage({
-                    messageId: input.sentMessageId,
-                    at: Date.now(),
-                    quarter: quarterForTimestamp(Date.now()),
-                    direction: "outbound",
                     traceId: input.sourceMessageId ?? input.sentMessageId,
                 });
             },
@@ -1376,27 +1369,6 @@ export class ProxyRuntime {
         this.activeMessageIds.delete(key);
         this.chatContext.redact(key, event.messageId);
         if (event.chatId) {
-            const state = this.taskLinks.database(event.chatId);
-            const existing = state.getMessageIndex(event.messageId);
-            if (!existing) {
-                state.indexMessage({
-                    messageId: event.messageId,
-                    at: event.at,
-                    quarter: quarterForTimestamp(event.at),
-                    direction: "inbound",
-                    traceId: event.messageId,
-                });
-            }
-            state.recordMessageEvent({
-                eventId: `${kind}:${event.messageId}:${event.at}`,
-                messageId: event.messageId,
-                type: kind === "deleted" ? "delete" : "recall",
-                at: event.at,
-                actorId: "platform",
-            });
-            state.markMessageState(event.messageId, {
-                ...(kind === "deleted" ? { deletedAt: event.at } : { recalledAt: event.at }),
-            });
             const archive = this.messageArchives.forChat(event.chatId);
             if (kind === "deleted")
                 archive.markDeleted(event.chatId, event.messageId);
@@ -1418,9 +1390,6 @@ export class ProxyRuntime {
                 }
                 await this.options.platform.recallMessage(reply.chatId, reply.sentMessageId);
                 this.messageArchives.forChat(reply.chatId).markRecalled(reply.chatId, reply.sentMessageId);
-                this.taskLinks.database(reply.chatId).markMessageState(reply.sentMessageId, {
-                    recalledAt: Date.now(),
-                });
                 await this.sentReplies.markRecalled(reply.id);
                 this.logger.info("recalled bot reply after source message recall", {
                     sourceMessageId: event.messageId,
@@ -2586,7 +2555,6 @@ export class ProxyRuntime {
                 .forChat(info.chatId)
                 .prune(info.chatId, cutoff, keep);
             if (removed.length > 0) {
-                this.taskLinks.database(info.chatId).markMessagesPurged(removed, now);
                 this.invalidateQuoteSources(info.chatId, removed);
                 this.messageArchives.forChat(info.chatId).vacuum();
                 this.logger.info("message retention pruned", {
@@ -4478,13 +4446,6 @@ export class ProxyRuntime {
                     },
                 }
                 : {}),
-        });
-        this.taskLinks.database(message.chat.id).indexMessage({
-            messageId: message.messageId,
-            at: message.createdAt,
-            quarter: quarterForTimestamp(message.createdAt),
-            direction: "inbound",
-            traceId: message.messageId,
         });
         if (parent)
             return;

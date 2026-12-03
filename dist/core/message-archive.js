@@ -352,19 +352,17 @@ export class MessageArchive {
 export class ScopedMessageArchives {
     layout;
     logger;
-    indexFor;
     stores = new Map();
-    constructor(layout, logger = createLogger({ scope: "message-archives" }), indexFor) {
+    constructor(layout, logger = createLogger({ scope: "message-archives" })) {
         this.layout = layout;
         this.logger = logger;
-        this.indexFor = indexFor;
     }
     forChat(chatId) {
         const existing = this.stores.get(chatId);
         if (existing)
             return existing;
         const dir = this.layout.dirFor(chatId);
-        const store = new QuarterMessageArchive(join(dir, "messages"), chatId, this.logger.child(chatId), join(dir, "cache", "messages.db"), this.indexFor);
+        const store = new QuarterMessageArchive(join(dir, "messages"), chatId, this.logger.child(chatId), join(dir, "cache", "messages.db"));
         this.stores.set(chatId, store);
         return store;
     }
@@ -382,14 +380,12 @@ export class QuarterMessageArchive {
     dir;
     chatId;
     logger;
-    indexFor;
     dbs = new Map();
     legacy;
-    constructor(dir, chatId, logger = createLogger({ scope: "quarter-message-archive" }), legacyPath, indexFor) {
+    constructor(dir, chatId, logger = createLogger({ scope: "quarter-message-archive" }), legacyPath) {
         this.dir = dir;
         this.chatId = chatId;
         this.logger = logger;
-        this.indexFor = indexFor;
         mkdirSync(dir, { recursive: true });
         if (legacyPath && existsSync(legacyPath)) {
             this.legacy = new MessageArchive(legacyPath, logger);
@@ -495,31 +491,9 @@ export class QuarterMessageArchive {
     }
     find(chatId, messageIds) {
         const found = new Map();
-        const targetDbs = new Set();
-        const indexedIds = [];
-        const unresolved = [];
-        for (const messageId of messageIds) {
-            const indexed = this.indexFor?.(chatId, messageId);
-            if (indexed) {
-                indexedIds.push(messageId);
-                targetDbs.add(this.dbForQuarter(indexed.quarter));
-                if (this.legacy)
-                    targetDbs.add(this.legacy);
-            }
-            else {
-                unresolved.push(messageId);
-            }
-        }
-        for (const db of targetDbs) {
-            for (const message of db.find(chatId, indexedIds)) {
+        for (const db of this.allDbs()) {
+            for (const message of db.find(chatId, messageIds))
                 found.set(message.messageId, message);
-            }
-        }
-        if (unresolved.length > 0) {
-            for (const db of this.allDbs()) {
-                for (const message of db.find(chatId, unresolved))
-                    found.set(message.messageId, message);
-            }
         }
         return [...found.values()].sort((a, b) => a.at - b.at || a.seq - b.seq);
     }

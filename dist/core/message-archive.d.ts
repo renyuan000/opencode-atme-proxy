@@ -105,11 +105,8 @@ export declare class MessageArchive {
 export declare class ScopedMessageArchives {
     private readonly layout;
     private readonly logger;
-    private readonly indexFor?;
     private readonly stores;
-    constructor(layout: GroupStateLayout, logger?: Logger, indexFor?: ((chatId: string, messageId: string) => {
-        quarter: string;
-    } | undefined) | undefined);
+    constructor(layout: GroupStateLayout, logger?: Logger);
     forChat(chatId: string): QuarterMessageArchive;
     close(): void;
 }
@@ -121,12 +118,9 @@ export declare class QuarterMessageArchive {
     private readonly dir;
     private readonly chatId;
     private readonly logger;
-    private readonly indexFor?;
     private readonly dbs;
     private readonly legacy?;
-    constructor(dir: string, chatId: string, logger?: Logger, legacyPath?: string, indexFor?: ((chatId: string, messageId: string) => {
-        quarter: string;
-    } | undefined) | undefined);
+    constructor(dir: string, chatId: string, logger?: Logger, legacyPath?: string);
     private quarterPath;
     private dbForQuarter;
     private dbForAt;

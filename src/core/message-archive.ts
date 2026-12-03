@@ -569,7 +569,6 @@ export class ScopedMessageArchives {
   constructor(
     private readonly layout: GroupStateLayout,
     private readonly logger: Logger = createLogger({ scope: "message-archives" }),
-    private readonly indexFor?: (chatId: string, messageId: string) => { quarter: string } | undefined,
   ) {}
 
   forChat(chatId: string): QuarterMessageArchive {
@@ -581,7 +580,6 @@ export class ScopedMessageArchives {
       chatId,
       this.logger.child(chatId),
       join(dir, "cache", "messages.db"),
-      this.indexFor,
     );
     this.stores.set(chatId, store);
     return store;
@@ -606,7 +604,6 @@ export class QuarterMessageArchive {
     private readonly chatId: string,
     private readonly logger: Logger = createLogger({ scope: "quarter-message-archive" }),
     legacyPath?: string,
-    private readonly indexFor?: (chatId: string, messageId: string) => { quarter: string } | undefined,
   ) {
     mkdirSync(dir, { recursive: true });
     if (legacyPath && existsSync(legacyPath)) {
@@ -721,28 +718,8 @@ export class QuarterMessageArchive {
 
   find(chatId: string, messageIds: string[]): ArchivedMessage[] {
     const found = new Map<string, ArchivedMessage>();
-    const targetDbs = new Set<MessageArchive>();
-    const indexedIds: string[] = [];
-    const unresolved: string[] = [];
-    for (const messageId of messageIds) {
-      const indexed = this.indexFor?.(chatId, messageId);
-      if (indexed) {
-        indexedIds.push(messageId);
-        targetDbs.add(this.dbForQuarter(indexed.quarter));
-        if (this.legacy) targetDbs.add(this.legacy);
-      } else {
-        unresolved.push(messageId);
-      }
-    }
-    for (const db of targetDbs) {
-      for (const message of db.find(chatId, indexedIds)) {
-        found.set(message.messageId, message);
-      }
-    }
-    if (unresolved.length > 0) {
-      for (const db of this.allDbs()) {
-        for (const message of db.find(chatId, unresolved)) found.set(message.messageId, message);
-      }
+    for (const db of this.allDbs()) {
+      for (const message of db.find(chatId, messageIds)) found.set(message.messageId, message);
     }
     return [...found.values()].sort((a, b) => a.at - b.at || a.seq - b.seq);
   }
