@@ -104,11 +104,29 @@ export class BotMentionFlow {
         }
         const reply = decision.reply?.trim();
         if (!reply) {
+            this.options.logger.warn("bot mention produced empty reply; notifying owner", {
+                messageId: message.messageId,
+                reason: decision.reason,
+            });
+            const notified = await this.options.sendToOwner([
+                "群里有人 @机器人，但模型没有生成有效回复。",
+                `群：${message.chat.name ?? message.chat.id}`,
+                `发送人：${message.sender.displayName ?? message.sender.id}`,
+                `消息：${truncate(message.text, 300)}`,
+                `原因：${decision.reason}`,
+            ].join("\n"), message.messageId);
+            if (!notified) {
+                await this.options.safeReply(message, "收到，但这次没有生成有效回复；已记录，请稍后重试。");
+            }
             await this.options.markProcessed(message);
             await this.options.audit.append({
                 actor: { system: true },
                 action: "bot_mention_skipped",
-                details: { messageId: message.messageId, reason: "empty unified reply" },
+                details: {
+                    messageId: message.messageId,
+                    reason: "empty unified reply",
+                    notified,
+                },
             });
             return;
         }
