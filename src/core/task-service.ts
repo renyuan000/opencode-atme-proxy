@@ -198,6 +198,13 @@ export class TaskService {
       );
     }
     this.rememberTaskOutcome(task, analysis);
+    const current = (await this.options.tasks.get(task.id)) ?? task;
+    if (current.state === "done" || current.state === "rejected" || current.state === "canceled") {
+      current.lastAnalyzedAt = Date.now();
+      current.updatedAt = Date.now();
+      await this.options.tasks.save(current);
+      return;
+    }
     task.state = analysis.needsInfo ? "needs_info" : "awaiting_approval";
     task.lastAnalyzedAt = Date.now();
     task.updatedAt = Date.now();

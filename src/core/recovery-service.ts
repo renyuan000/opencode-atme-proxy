@@ -298,6 +298,17 @@ export class RecoveryService {
     const pendingNotices: PendingTaskNotice[] = [];
     for (const task of tasks) {
       if (task.archivedAt) continue;
+      if (
+        (task.actionability === "question" || task.actionability === "fyi") &&
+        task.messageIds.some((messageId) => this.options.sentReplies.hasSource(messageId))
+      ) {
+        if (task.state !== "done") {
+          task.state = "done";
+          task.updatedAt = now;
+          await this.options.tasks.save(task);
+        }
+        continue;
+      }
       if (task.state === "needs_info" && task.source === "group_scan" && !task.lastAnalyzedAt) continue;
       if (now - task.updatedAt > maxAgeMs) continue;
       if (task.state === "done" || task.state === "rejected" || task.state === "canceled") {

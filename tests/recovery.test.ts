@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ProxyRuntime } from "../src/core/runtime.js";
 import { TaskStore } from "../src/core/task-store.js";
+import { SentReplyStore } from "../src/core/sent-reply-store.js";
 import type { LoadedConfig } from "../src/core/config.js";
 import type { PlatformAdapter } from "../src/core/ports.js";
 import type {
@@ -179,6 +180,42 @@ test("resume re-analyzes running tasks and nudges stale approvals", async () => 
           text.includes("未完成任务提醒 · chat") && text.includes("awaiting_approval · 1 条"),
       ),
     );
+    await runtime.stop();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("does not nudge a question that already has a sent reply", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-recovery-answered-"));
+  try {
+    await ensureTestGroup(dir, "chat");
+    const store = taskStore(dir);
+    await store.load();
+    await store.save({
+      ...task("awaiting_approval", Date.now() - 2 * 3600_000),
+      actionability: "question",
+    });
+    await store.close();
+    const sent = new SentReplyStore(join(testGroupDir(dir, "chat"), "sent-replies.json"));
+    await sent.add({
+      platform: "feishu",
+      chatId: "chat",
+      senderLabel: "member",
+      sourceMessageId: "m1",
+      sentMessageId: "sent1",
+      text: "answer",
+      sourceText: "question",
+      sentAt: Date.now(),
+    });
+    const adapter = new Adapter();
+    const runtime = new ProxyRuntime({ platform: adapter, bridge: new Bridge(), loaded: config(dir) });
+    await runtime.start();
+    await runtime.recoverOnStartup();
+    const reloaded = taskStore(dir);
+    await reloaded.load();
+    assert.equal((await reloaded.get("task_open"))?.state, "done");
+    assert.equal(adapter.sent.length, 0);
     await runtime.stop();
   } finally {
     await rm(dir, { recursive: true, force: true });
