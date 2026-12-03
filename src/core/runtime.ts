@@ -1274,7 +1274,7 @@ export class ProxyRuntime {
     const store = this.memberProfiles.forChat(chatId);
     const existing = store.list();
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(new Error("member profile timed out")), 20_000);
+    const timer = setTimeout(() => controller.abort(new Error("member profile timed out")), 60_000);
     timer.unref?.();
     try {
       const prompt = [
@@ -5996,6 +5996,7 @@ function createCoreClient(options: RuntimeOptions, logger: Logger): LlmClient {
     bridge: options.bridge,
     directory,
     titlePrefix: config.opencode.sessionTitlePrefix,
+    agent: "compaction",
     ...(config.analysis.model ? { model: config.analysis.model } : {}),
     timeoutMs: Math.min(config.analysis.timeoutMs ?? 180_000, 60_000),
     logger: logger.child("core-llm"),
@@ -6016,6 +6017,7 @@ function createFilterClient(options: RuntimeOptions, logger: Logger): LlmClient 
         bridge: options.bridge,
         directory,
         titlePrefix: config.opencode.sessionTitlePrefix,
+        agent: "compaction",
         ...(model ? { model } : {}),
         timeoutMs,
         logger: logger.child(scope),
