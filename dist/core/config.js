@@ -160,6 +160,7 @@ const OpenCodeSchema = z.object({
         .optional(),
     keepSessions: z.boolean().default(true),
     sessionListVisible: z.boolean().default(true),
+    compactEveryPrompts: z.number().int().min(2).max(100).optional(),
 });
 const SubagentsSchema = z
     .object({

@@ -448,6 +448,13 @@ export class ProxyRuntime {
         this.dmContext.get(chatId)?.sessionEpoch ??
         this.groupKnowledge.get(chatId)?.sessionEpoch ??
         1,
+      beforeCompact: async () => {
+        await Promise.all([
+          this.chatContext.flush(),
+          this.memory.flush(),
+          this.groupKnowledge.flush(),
+        ]);
+      },
     });
     this.tasks = new ScopedTasks(
       this.groupState,

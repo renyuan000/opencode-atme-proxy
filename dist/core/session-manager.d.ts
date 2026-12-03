@@ -71,6 +71,7 @@ export interface SessionManagerOptions {
         chatId: string;
         sessionId: string;
     }): void | Promise<void>;
+    beforeCompact?(sessionId: string, directory: string): Promise<void>;
 }
 export declare class SessionManager {
     private readonly options;
@@ -78,6 +79,7 @@ export declare class SessionManager {
     private readonly groupLocks;
     private readonly workerLocks;
     private readonly taskChildCounts;
+    private readonly promptCounts;
     private readonly childSlots;
     private readonly visionSlots;
     constructor(options: SessionManagerOptions);
@@ -95,6 +97,7 @@ export declare class SessionManager {
     createGroupSession(platform: string, chatId: string, directory: string, conversationId?: string, title?: string): Promise<string>;
     private workerKey;
     createWorkerSession(input: WorkerInput): Promise<string>;
+    private maybeCompactSession;
     runWorker(input: WorkerInput, promptText: WorkerPrompt, signal?: AbortSignal, attachments?: PromptAttachment[]): Promise<string>;
     runEphemeral(input: WorkerInput, promptText: string, signal?: AbortSignal, attachments?: PromptAttachment[]): Promise<string>;
     createChildSession(input: ChildInput): Promise<{

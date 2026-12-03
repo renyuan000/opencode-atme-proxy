@@ -6,6 +6,7 @@ export class SessionManager {
     groupLocks = new Map();
     workerLocks = new Map();
     taskChildCounts = new Map();
+    promptCounts = new Map();
     childSlots;
     visionSlots;
     constructor(options) {
@@ -447,6 +448,40 @@ export class SessionManager {
             await this.retireSession(replaced, sessionId, "worker_session_replaced");
         return sessionId;
     }
+    async maybeCompactSession(sessionId, input) {
+        const count = (this.promptCounts.get(sessionId) ?? 0) + 1;
+        const threshold = this.options.config.opencode.compactEveryPrompts ?? 12;
+        if (count < threshold) {
+            this.promptCounts.set(sessionId, count);
+            return;
+        }
+        if (!this.options.bridge.summarizeSession) {
+            this.options.logger.warn("session compaction unavailable", {
+                sessionId,
+                role: input.role,
+            });
+            this.promptCounts.set(sessionId, count);
+            return;
+        }
+        try {
+            await this.options.beforeCompact?.(sessionId, input.directory);
+            await this.options.bridge.summarizeSession(sessionId, input.model, input.directory);
+            this.promptCounts.set(sessionId, 0);
+            this.options.logger.info("session compacted", {
+                sessionId,
+                role: input.role,
+                prompts: count,
+            });
+        }
+        catch (error) {
+            this.promptCounts.set(sessionId, count);
+            this.options.logger.warn("session compaction failed", {
+                sessionId,
+                role: input.role,
+                error: toErrorMessage(error),
+            });
+        }
+    }
     async runWorker(input, promptText, signal, attachments) {
         if (!this.options.config.subagents.enabled) {
             const { sessionId, release } = await this.createChildSession({
@@ -484,6 +519,7 @@ export class SessionManager {
                 ...(attachments ? { attachments } : {}),
                 ...(signal ? { signal } : {}),
             });
+            await this.maybeCompactSession(sessionId, input);
             if (input.contextKey) {
                 this.options.sessions.set(key, sessionId, input.directory, {
                     kind: "worker",

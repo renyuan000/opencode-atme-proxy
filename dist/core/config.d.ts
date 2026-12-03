@@ -761,6 +761,7 @@ export declare const AppConfigSchema: z.ZodObject<{
         }>>;
         keepSessions: z.ZodDefault<z.ZodBoolean>;
         sessionListVisible: z.ZodDefault<z.ZodBoolean>;
+        compactEveryPrompts: z.ZodOptional<z.ZodNumber>;
     }, "strip", z.ZodTypeAny, {
         baseUrl: string;
         passwordEnv: string;
@@ -779,6 +780,7 @@ export declare const AppConfigSchema: z.ZodObject<{
             providerID: string;
             modelID: string;
         } | undefined;
+        compactEveryPrompts?: number | undefined;
     }, {
         baseUrl?: string | undefined;
         password?: string | undefined;
@@ -797,6 +799,7 @@ export declare const AppConfigSchema: z.ZodObject<{
         } | undefined;
         keepSessions?: boolean | undefined;
         sessionListVisible?: boolean | undefined;
+        compactEveryPrompts?: number | undefined;
     }>>;
     subagents: z.ZodDefault<z.ZodObject<{
         enabled: z.ZodDefault<z.ZodBoolean>;
@@ -1296,6 +1299,7 @@ export declare const AppConfigSchema: z.ZodObject<{
             providerID: string;
             modelID: string;
         } | undefined;
+        compactEveryPrompts?: number | undefined;
     };
     version: number;
     app: {
@@ -1681,6 +1685,7 @@ export declare const AppConfigSchema: z.ZodObject<{
         } | undefined;
         keepSessions?: boolean | undefined;
         sessionListVisible?: boolean | undefined;
+        compactEveryPrompts?: number | undefined;
     } | undefined;
     version?: number | undefined;
     app?: {
