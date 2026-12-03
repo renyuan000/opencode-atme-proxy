@@ -85,6 +85,7 @@ export declare class ProxyRuntime {
     private readonly groupSessionTurns;
     private readonly memberProfileMessageAt;
     private readonly memberProfileRefreshing;
+    private readonly memberDisplayNames;
     private readonly groupSummaryFailureUntil;
     private readonly blockedDirectAlerts;
     private readonly messageControllers;

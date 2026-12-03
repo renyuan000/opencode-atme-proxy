@@ -348,6 +348,7 @@ export class ProxyRuntime {
   private readonly groupSessionTurns = new Map<string, number>();
   private readonly memberProfileMessageAt = new Map<string, number>();
   private readonly memberProfileRefreshing = new Set<string>();
+  private readonly memberDisplayNames = new Map<string, string>();
   private readonly groupSummaryFailureUntil = new Map<string, number>();
   private readonly blockedDirectAlerts = new Map<string, number>();
   private readonly messageControllers = new Map<string, AbortController>();
@@ -1272,6 +1273,16 @@ export class ProxyRuntime {
     }
     const active = [...counts.entries()].filter(([, value]) => value.count >= 5);
     if (active.length === 0) return;
+    for (const [userId, value] of active) {
+      if (value.name) continue;
+      value.name = this.memberDisplayNames.get(userId);
+      if (value.name) continue;
+      const resolved = await this.options.platform.fetchUserName?.(userId).catch(() => undefined);
+      if (resolved) {
+        value.name = resolved;
+        this.memberDisplayNames.set(userId, resolved);
+      }
+    }
     const store = this.memberProfiles.forChat(chatId);
     const existing = store.list();
     const controller = new AbortController();
@@ -1720,6 +1731,12 @@ export class ProxyRuntime {
     await this.groupKnowledge.load();
     await this.memberProfiles.load();
     this.backfillMessageArchives();
+    for (const group of this.config.platforms.feishu.groups) {
+      const profiles = this.memberProfiles.forChat(group.chatId).list();
+      if (profiles.some((profile) => profile.names.every((name) => name === profile.userId))) {
+        this.maybeRefreshMemberProfiles(group.chatId);
+      }
+    }
     await this.refreshGroupKnowledge();
     await this.evidence.prune();
     await this.ownerAccess.load();
