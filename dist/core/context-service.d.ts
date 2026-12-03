@@ -42,6 +42,7 @@ export interface AnalysisContext {
     memory: string[];
     openTasks: string[];
     summary: string;
+    layered: string;
     security: SecurityReview;
     corpus: string;
 }
@@ -51,6 +52,7 @@ export declare class ContextService {
     memoryBlock(platform: string, chatId: string | undefined, text: string): string;
     summaryText(_platform: string, _chatId: string): string;
     layeredContext(message: IncomingMessage): Promise<string>;
+    layeredTaskContext(task: TaskRecord): Promise<string>;
     archivedQuote(message: IncomingMessage): Promise<string[]>;
     recentConversation(platform: string, chatId: string, excludeMessageId?: string, limit?: number): Promise<string[]>;
     quotedContext(message: IncomingMessage): Promise<string[]>;

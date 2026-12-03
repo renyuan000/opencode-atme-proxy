@@ -75,6 +75,28 @@ export class ContextService {
             blocks.push(["未关闭任务：", ...open].join("\n"));
         return truncate(blocks.join("\n"), 1600);
     }
+    async layeredTaskContext(task) {
+        const blocks = [];
+        const group = this.options.groupProfileFor?.(task.chatId);
+        if (group) {
+            const lines = [
+                group.product ? `产品：${group.product}` : "",
+                group.summary && !group.summary.startsWith("[待识别]") ? `职责：${group.summary}` : "",
+                group.ownerDirection ? `owner 方向：${group.ownerDirection}` : "",
+                group.features?.length ? `核心能力：${group.features.slice(0, 8).join("、")}` : "",
+            ].filter(Boolean);
+            if (lines.length > 0)
+                blocks.push(["群主心骨：", ...lines.map((line) => `- ${line}`)].join("\n"));
+        }
+        const requester = this.options.memberProfileFor?.(task.chatId, task.requester.id);
+        if (requester) {
+            const name = requester.names?.at(-1) ?? task.requester.displayName ?? task.requester.id;
+            const detail = [requester.roleHint, requester.summary, requester.profile].filter(Boolean).join("；");
+            if (detail)
+                blocks.push(`相关成员画像（辅助）：\n- ${name}：${detail}`);
+        }
+        return truncate(blocks.join("\n"), 1600);
+    }
     async archivedQuote(message) {
         if (!this.options.config.context.enabled)
             return [];
@@ -104,13 +126,23 @@ export class ContextService {
         const archived = archive?.recent(chatId, limit + 1) ?? [];
         const contextual = chatContext.recent(`${platform}:${chatId}`, limit + 1, excludeMessageId);
         const messages = archived.length > 0 ? archived : contextual;
-        return messages
+        const lines = messages
             .filter((message) => message.messageId !== excludeMessageId)
             .slice(-limit)
             .map((message) => {
             const reply = message.replyToMessageId ? `（回复 ${message.replyToMessageId}）` : "";
             return `- ${message.senderName ?? message.senderId}: ${truncateMiddle(message.text, 300)}${reply}`;
         });
+        const maxChars = 6000;
+        const selected = [];
+        let chars = 0;
+        for (const line of lines.reverse()) {
+            if (selected.length > 0 && chars + line.length > maxChars)
+                break;
+            selected.push(line);
+            chars += line.length + 1;
+        }
+        return selected.reverse();
     }
     async quotedContext(message) {
         if (!message.replyToMessageId && !message.threadId)
@@ -281,6 +313,7 @@ export class ContextService {
             memory: memoryItems,
             openTasks,
             summary,
+            layered: await this.layeredTaskContext(task),
             security,
             corpus: [
                 task.title,

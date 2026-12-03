@@ -8,6 +8,7 @@ export interface AnalysisContextPayload {
     memory: string[];
     openTasks: string[];
     summary: string;
+    layered?: string;
     security?: SecurityReview;
 }
 export interface AnalysisPromptInput {
