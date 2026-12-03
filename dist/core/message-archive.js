@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createLogger } from "./logger.js";
 export function quarterForTimestamp(at) {
@@ -343,7 +343,8 @@ export class ScopedMessageArchives {
         const existing = this.stores.get(chatId);
         if (existing)
             return existing;
-        const store = new MessageArchive(join(this.layout.dirFor(chatId), "cache", "messages.db"), this.logger.child(chatId));
+        const dir = this.layout.dirFor(chatId);
+        const store = new QuarterMessageArchive(join(dir, "messages"), chatId, this.logger.child(chatId), join(dir, "cache", "messages.db"));
         this.stores.set(chatId, store);
         return store;
     }
@@ -351,6 +352,180 @@ export class ScopedMessageArchives {
         for (const store of this.stores.values())
             store.close();
         this.stores.clear();
+    }
+}
+/**
+ * Routes a chat's messages into year/quarter SQLite files while keeping the
+ * existing single-file archive as a read-only legacy fallback during migration.
+ */
+export class QuarterMessageArchive {
+    dir;
+    chatId;
+    logger;
+    dbs = new Map();
+    legacy;
+    constructor(dir, chatId, logger = createLogger({ scope: "quarter-message-archive" }), legacyPath) {
+        this.dir = dir;
+        this.chatId = chatId;
+        this.logger = logger;
+        mkdirSync(dir, { recursive: true });
+        if (legacyPath && existsSync(legacyPath)) {
+            this.legacy = new MessageArchive(legacyPath, logger);
+        }
+    }
+    quarterPath(quarter) {
+        const [year, q] = quarter.split("-");
+        return join(this.dir, year, `${q}.db`);
+    }
+    dbForQuarter(quarter) {
+        const existing = this.dbs.get(quarter);
+        if (existing)
+            return existing;
+        const db = new MessageArchive(this.quarterPath(quarter), this.logger);
+        this.dbs.set(quarter, db);
+        return db;
+    }
+    dbForAt(at) {
+        return this.dbForQuarter(quarterForTimestamp(at));
+    }
+    allDbs() {
+        const found = new Map();
+        for (const [quarter, db] of this.dbs)
+            found.set(quarter, db);
+        try {
+            for (const year of readdirSync(this.dir)) {
+                const yearDir = join(this.dir, year);
+                try {
+                    for (const file of readdirSync(yearDir)) {
+                        if (!/^q[1-4]\.db$/i.test(file))
+                            continue;
+                        const quarter = `${year}-${file.slice(0, 2).toLowerCase()}`;
+                        if (!found.has(quarter)) {
+                            found.set(quarter, this.dbForQuarter(quarter));
+                        }
+                    }
+                }
+                catch {
+                    // not a year directory
+                }
+            }
+        }
+        catch {
+            // no quarterly directory yet
+        }
+        const dbs = [...found.entries()]
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([, db]) => db);
+        if (this.legacy)
+            dbs.unshift(this.legacy);
+        return dbs;
+    }
+    appendContext(message, platform = "feishu", chatId) {
+        const target = chatId ?? this.chatId;
+        if (this.find(target, [message.messageId]).length > 0)
+            return;
+        this.dbForAt(message.at).appendContext(message, platform, target);
+    }
+    append(message, addressedTo = [], options = {}) {
+        if (this.find(message.chat.id, [message.messageId]).length > 0)
+            return;
+        this.dbForAt(message.createdAt).append(message, addressedTo, options);
+    }
+    appendOutbound(input) {
+        if (this.find(input.chatId, [input.messageId]).length > 0)
+            return;
+        this.dbForAt(input.at ?? Date.now()).appendOutbound(input);
+    }
+    attachQuote(chatId, messageId, quote) {
+        for (const db of this.allDbs()) {
+            if (db.find(chatId, [messageId]).length > 0) {
+                db.attachQuote(chatId, messageId, quote);
+                return;
+            }
+        }
+    }
+    recent(chatId, limit = 50, since = 0) {
+        const byId = new Map();
+        for (const db of this.allDbs()) {
+            for (const message of db.recent(chatId, limit, since)) {
+                byId.set(message.messageId, message);
+            }
+        }
+        return [...byId.values()]
+            .sort((a, b) => a.at - b.at || a.seq - b.seq)
+            .slice(-limit);
+    }
+    find(chatId, messageIds) {
+        const found = new Map();
+        for (const db of this.allDbs()) {
+            for (const message of db.find(chatId, messageIds))
+                found.set(message.messageId, message);
+        }
+        return [...found.values()].sort((a, b) => a.at - b.at || a.seq - b.seq);
+    }
+    thread(chatId, threadId, limit = 50) {
+        const byId = new Map();
+        for (const db of this.allDbs()) {
+            for (const message of db.thread(chatId, threadId, limit)) {
+                byId.set(message.messageId, message);
+            }
+        }
+        return [...byId.values()]
+            .sort((a, b) => a.at - b.at || a.seq - b.seq)
+            .slice(-limit);
+    }
+    replyChain(chatId, messageId, maxDepth = 5) {
+        const result = [];
+        let currentChat = chatId;
+        let current = messageId;
+        const seen = new Set();
+        for (let depth = 0; depth < maxDepth; depth += 1) {
+            if (seen.has(`${currentChat}:${current}`))
+                break;
+            seen.add(`${currentChat}:${current}`);
+            const message = this.find(currentChat, [current])[0];
+            if (!message)
+                break;
+            result.push(message);
+            if (!message.replyToMessageId)
+                break;
+            current = message.replyToMessageId;
+            currentChat = message.replyToChatId ?? currentChat;
+        }
+        return result.reverse();
+    }
+    clearQuoteSources(quoteChatId, messageIds, at = Date.now()) {
+        for (const db of this.allDbs())
+            db.clearQuoteSources(quoteChatId, messageIds, at);
+    }
+    prune(chatId, before, keep = new Set()) {
+        const removed = this.allDbs().flatMap((db) => db.prune(chatId, before, keep));
+        return [...new Set(removed)];
+    }
+    vacuum() {
+        for (const db of this.allDbs())
+            db.vacuum();
+    }
+    markRecalled(chatId, messageId) {
+        for (const db of this.allDbs()) {
+            if (db.find(chatId, [messageId]).length > 0) {
+                db.markRecalled(chatId, messageId);
+                return;
+            }
+        }
+    }
+    markDeleted(chatId, messageId) {
+        for (const db of this.allDbs()) {
+            if (db.find(chatId, [messageId]).length > 0) {
+                db.markDeleted(chatId, messageId);
+                return;
+            }
+        }
+    }
+    close() {
+        for (const db of this.dbs.values())
+            db.close();
+        this.legacy?.close();
     }
 }
 //# sourceMappingURL=message-archive.js.map

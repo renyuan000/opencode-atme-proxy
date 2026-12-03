@@ -768,3 +768,21 @@ P0-5  清理、VACUUM、跨季度补链
 - 季度 DB 拆分
 - 清理后的来源上下文提示
 - 修正回复 `replaces_message_id`
+
+### 2026-12-03 季度消息库拆分
+
+- 新增 `QuarterMessageArchive`
+- 新消息按 `messages/<year>/<qn>.db` 路由
+- 文件名为小写 `q1.db` ... `q4.db`
+- 读取合并当前季度与历史季度
+- 旧 `cache/messages.db` 作为只读 legacy fallback，暂不删除
+- 跨季度 `recent/find/thread/replyChain` 已支持
+- 旧库与新库按 message_id 去重
+- 测试 246/246
+
+仍需：
+
+- 旧 `cache/messages.db` 正式迁移到季度库
+- 季度封存/目录索引
+- 跨季度引用远程补链
+- `VACUUM` 按季度执行
