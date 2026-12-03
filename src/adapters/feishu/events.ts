@@ -165,7 +165,7 @@ export class FeishuEventSource {
           platform: "feishu",
           messageId,
           ...(event?.chat_id ? { chatId: event.chat_id } : {}),
-          at: Number(event?.action_time ?? Date.now()),
+          at: Number(event?.recall_time ?? event?.action_time ?? data?.header?.create_time ?? Date.now()),
         }).catch((error) =>
           this.logger.warn("message delete handler failed", {
             messageId,
@@ -183,7 +183,7 @@ export class FeishuEventSource {
           platform: "feishu",
           messageId,
           ...(event?.chat_id ? { chatId: event.chat_id } : {}),
-          at: Number(event?.action_time ?? Date.now()),
+          at: Number(event?.recall_time ?? event?.action_time ?? data?.header?.create_time ?? Date.now()),
         }).catch((error) =>
           this.logger.warn("message recall handler failed", {
             messageId,
