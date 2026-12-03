@@ -1890,6 +1890,23 @@ export class ProxyRuntime {
     const groupConfig = this.config.platforms.feishu.groups.find(
       (group) => group.chatId === message.chat.id,
     );
+    if (message.chat.kind === "direct") {
+      if (await this.claimOwner(message)) {
+        await this.markProcessed(message);
+        return;
+      }
+      if (!this.config.directChat.enabled) return;
+      const ownerId = this.ownerOpenId();
+      if (this.config.directChat.onlyOwner && (!ownerId || message.sender.id !== ownerId)) {
+        this.logger.info("ignoring direct message from non-owner", {
+          senderId: message.sender.id,
+        });
+        if (ownerId && this.config.directChat.notifyBlocked !== false) {
+          await this.notifyBlockedDirect(message);
+        }
+        return;
+      }
+    }
     await this.ensureGroupWorkspace(
       message.chat.id,
       message.chat.kind === "direct" ? "私聊" : chatName,
@@ -1921,10 +1938,6 @@ export class ProxyRuntime {
       });
     });
     if (message.chat.kind === "direct") {
-      if (await this.claimOwner(message)) {
-        await this.markProcessed(message);
-        return;
-      }
       const targets = this.ownerTargets.list(message.sender.id);
       if (
         targets.length > 0 &&
