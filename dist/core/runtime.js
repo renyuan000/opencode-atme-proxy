@@ -234,6 +234,7 @@ export class ProxyRuntime {
     jobsByGroup = new Map();
     groupLocks = new Map();
     groupSessionTurns = new Map();
+    memberProfileMessageAt = new Map();
     groupSummaryFailureUntil = new Map();
     blockedDirectAlerts = new Map();
     messageControllers = new Map();
@@ -1517,6 +1518,7 @@ export class ProxyRuntime {
         });
         if (message.chat.kind === "group") {
             this.archiveGroupMessage(message);
+            this.maybeRefreshMemberProfiles(message.chat.id);
         }
         if (message.chat.kind === "direct") {
             if (await this.claimOwner(message)) {
@@ -4156,11 +4158,39 @@ export class ProxyRuntime {
         return this.meMentionFlow.handle(message, signal);
     }
     handlePolledBatch(messages) {
+        const chats = new Set();
         for (const message of messages) {
-            if (message.chat.kind === "group")
+            if (message.chat.kind === "group") {
                 this.archiveGroupMessage(message);
+                chats.add(message.chat.id);
+            }
         }
+        for (const chatId of chats)
+            this.maybeRefreshMemberProfiles(chatId);
         return this.scanService.handlePolledBatch(messages);
+    }
+    maybeRefreshMemberProfiles(chatId) {
+        const messages = this.chatContext.recent(`feishu:${chatId}`, 80);
+        if (messages.length === 0)
+            return;
+        const counts = new Map();
+        for (const message of messages)
+            counts.set(message.senderId, (counts.get(message.senderId) ?? 0) + 1);
+        if (![...counts.values()].some((count) => count >= 5))
+            return;
+        const latestAt = messages.at(-1)?.at ?? 0;
+        const lastAt = this.memberProfileMessageAt.get(chatId) ?? 0;
+        const newMessages = messages.filter((message) => message.at > lastAt).length;
+        if (lastAt > 0 && newMessages < 20 && this.memberProfiles.forChat(chatId).list().length > 0) {
+            return;
+        }
+        this.memberProfileMessageAt.set(chatId, latestAt);
+        void this.refreshMemberProfiles(chatId).catch((error) => {
+            this.logger.warn("member profile refresh failed", {
+                chatId,
+                error: toErrorMessage(error),
+            });
+        });
     }
     backfillMessageArchives() {
         for (const group of this.config.platforms.feishu.groups) {
@@ -4942,8 +4972,7 @@ export class ProxyRuntime {
         });
     }
     async updateGroupSummary(platform, chatId) {
-        if (this.config.groupSession?.enabled === false)
-            return;
+        return;
         const key = `${platform}:${chatId}`;
         const retryAfter = this.groupSummaryFailureUntil.get(key) ?? 0;
         if (retryAfter > Date.now())
@@ -5119,15 +5148,6 @@ export class ProxyRuntime {
             JSON.stringify(current.topics ?? []) !== JSON.stringify(record.topics ?? []);
         this.groupContext.set(key, record);
         await this.groupContext.flush();
-        if (changed) {
-            void this.refreshMemberProfiles(chatId).catch((error) => {
-                this.logger.warn("member profile refresh failed", {
-                    chatId,
-                    error: toErrorMessage(error),
-                });
-            });
-        }
-        await this.maybeCompactGroupSession(chatId, sessionId);
         await this.audit.append({
             actor: { system: true },
             action: "group_summary_updated",

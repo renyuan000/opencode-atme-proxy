@@ -20,20 +20,8 @@ export class ContextService {
         const lines = records.map((record) => `- [${record.kind}${record.pinned ? ",pin" : ""}] ${record.key}: ${record.value}`);
         return truncate(["已知关键信息（优先参考，与当前消息冲突时以当前消息为准）：", ...lines].join("\n"), config.memory.injectMaxChars);
     }
-    summaryText(platform, chatId) {
-        if (this.options.config.groupSession?.enabled !== true)
-            return "";
-        const summary = this.options.groupContext.get(`${platform}:${chatId}`);
-        if (!summary)
-            return "";
-        const parts = [
-            summary.summary,
-            ...summary.decisions.map((item) => `决策：${item}`),
-            ...summary.assumptions.map((item) => `假设：${item}`),
-            ...summary.openQuestions.map((item) => `未解决：${item}`),
-            ...(summary.topics ?? []).map((topic) => `主题：${topic.title}${topic.phase ? `（${topic.phase}）` : ""}${topic.status !== "active" ? `[${topic.status}]` : ""}${topic.summary ? `：${topic.summary}` : ""}`),
-        ].filter(Boolean);
-        return truncateMiddle(parts.join("\n"), this.options.config.groupSession?.summaryMaxChars ?? 1500);
+    summaryText(_platform, _chatId) {
+        return "";
     }
     async quotedContext(message) {
         if (!message.replyToMessageId && !message.threadId)

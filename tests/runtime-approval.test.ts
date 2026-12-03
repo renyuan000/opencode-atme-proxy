@@ -254,7 +254,7 @@ test("quoted reply includes the referenced message", async () => {
   }
 });
 
-test("group summary is stored and injected into replies", async () => {
+test("group summaries are disabled", async () => {
   const dir = await mkdtemp(join(tmpdir(), "atme-appr-"));
   try {
     const loaded = cfg(dir);
@@ -280,21 +280,10 @@ test("group summary is stored and injected into replies", async () => {
       rawType: "text",
     });
     await new Promise((r) => setTimeout(r, 150));
-    const { readFile } = await import("node:fs/promises");
-    const context = JSON.parse(await readGroupStateFile(dir, "group-context.json"));
-    const summary = Object.values(context.chats as Record<string, { summary: string }>).find(
-      (item) => item.summary.includes("第 3 步"),
-    );
-    assert.ok(summary);
-    const groupSession = bridge.created.find((item) => item.title?.includes(":group:"));
-    assert.ok(groupSession?.permission?.some((item) => item.permission === "edit" && item.action === "deny"));
+    assert.equal(bridge.created.some((item) => item.title?.includes(":group:")), false);
     await runtime.ingest(mention("m1", "接下来呢？"));
     await new Promise((r) => setTimeout(r, 150));
-    assert.ok(
-      bridge.texts.some(
-        (text) => text.includes("群摘要（长期") && text.includes("第 3 步"),
-      ),
-    );
+    assert.equal(bridge.texts.some((text) => text.includes("群摘要（长期")), false);
     await runtime.stop();
   } finally {
     await rm(dir, { recursive: true, force: true });

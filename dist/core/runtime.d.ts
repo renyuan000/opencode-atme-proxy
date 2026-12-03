@@ -83,6 +83,7 @@ export declare class ProxyRuntime {
     private readonly jobsByGroup;
     private readonly groupLocks;
     private readonly groupSessionTurns;
+    private readonly memberProfileMessageAt;
     private readonly groupSummaryFailureUntil;
     private readonly blockedDirectAlerts;
     private readonly messageControllers;
@@ -211,6 +212,7 @@ export declare class ProxyRuntime {
     private handleGroupTaskIntent;
     private handleMeMention;
     private handlePolledBatch;
+    private maybeRefreshMemberProfiles;
     private backfillMessageArchives;
     private archiveGroupMessage;
     private isFileRelevant;

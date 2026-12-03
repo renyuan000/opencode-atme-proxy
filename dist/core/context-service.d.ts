@@ -35,7 +35,7 @@ export declare class ContextService {
     private readonly options;
     constructor(options: ContextServiceOptions);
     memoryBlock(platform: string, chatId: string | undefined, text: string): string;
-    summaryText(platform: string, chatId: string): string;
+    summaryText(_platform: string, _chatId: string): string;
     quotedContext(message: IncomingMessage): Promise<string[]>;
     evidenceRecall(message: IncomingMessage): Promise<string[]>;
     ownerOverview(message: IncomingMessage): Promise<string>;
