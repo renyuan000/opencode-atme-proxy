@@ -1337,6 +1337,12 @@ export class ProxyRuntime {
         return () => signal.removeEventListener("abort", onAbort);
     }
     async onMessageRecalled(event) {
+        await this.handleMessageRemoved(event, "recalled");
+    }
+    async onMessageDeleted(event) {
+        await this.handleMessageRemoved(event, "deleted");
+    }
+    async handleMessageRemoved(event, kind) {
         const key = `${event.platform}:${event.messageId}`;
         const controller = this.messageControllers.get(key);
         if (controller) {
@@ -1346,7 +1352,11 @@ export class ProxyRuntime {
         this.activeMessageIds.delete(key);
         this.chatContext.redact(key, event.messageId);
         if (event.chatId) {
-            this.messageArchives.forChat(event.chatId).markRecalled(event.chatId, event.messageId);
+            const archive = this.messageArchives.forChat(event.chatId);
+            if (kind === "deleted")
+                archive.markDeleted(event.chatId, event.messageId);
+            else
+                archive.markRecalled(event.chatId, event.messageId);
             await this.evidence.redact(event.chatId, event.messageId);
             await this.tasks.redactMessage(event.chatId, event.messageId);
         }
@@ -1376,7 +1386,7 @@ export class ProxyRuntime {
                 });
             }
         }
-        this.logger.info("message recalled; processing aborted", {
+        this.logger.info(`message ${kind}; processing aborted`, {
             messageId: event.messageId,
             chatId: event.chatId,
             aborted: Boolean(controller),
@@ -1456,6 +1466,7 @@ export class ProxyRuntime {
             onChatMembership: (event) => this.onChatMembership(event),
             onChatUpdated: (event) => this.onChatUpdated(event),
             onMessageRecalled: (event) => this.onMessageRecalled(event),
+            onMessageDeleted: (event) => this.onMessageDeleted(event),
             onReconnected: () => this.onReconnected(),
         });
         await this.syncGroups();

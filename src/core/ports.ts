@@ -39,6 +39,7 @@ export interface AdapterHandlers {
   onChatMembership?(event: ChatMembershipEvent): Promise<void>;
   onChatUpdated?(event: ChatUpdatedEvent): Promise<void>;
   onMessageRecalled?(event: MessageRecalledEvent): Promise<void>;
+  onMessageDeleted?(event: MessageRecalledEvent): Promise<void>;
   onReconnected?(): Promise<void>;
 }
 

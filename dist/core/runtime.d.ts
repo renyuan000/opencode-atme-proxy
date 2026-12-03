@@ -123,6 +123,8 @@ export declare class ProxyRuntime {
     private acknowledge;
     private linkAbort;
     private onMessageRecalled;
+    private onMessageDeleted;
+    private handleMessageRemoved;
     private track;
     private drainBackground;
     private sweepTimer?;
