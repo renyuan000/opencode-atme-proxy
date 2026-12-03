@@ -191,6 +191,10 @@ export class NotificationService {
     mentions?: Array<{ id: string; name?: string }>,
     replyToMessageId?: string,
   ): Promise<{ ok: boolean; messageId?: string }> {
+    if (!text.trim()) {
+      this.options.logger.warn("skip empty reply", { messageId: message.messageId });
+      return { ok: false };
+    }
     const mentionKey = mentions?.map((item) => item.id).join(",") ?? "";
     const key = `reply:${message.platform}:${message.messageId}:${sha256(`${text}:${mentionKey}`).slice(0, 12)}`;
     if (this.options.outbound.has(key, message.chat.id)) {
@@ -237,8 +241,11 @@ export class NotificationService {
       });
       return { ok: true, messageId: result.messageId };
     } catch (error) {
+      const detail = (error as { response?: { data?: unknown } })?.response?.data;
       this.options.logger.error("failed to reply", {
         messageId: message.messageId,
+        textLength: text.length,
+        ...(detail ? { detail } : {}),
         error: toErrorMessage(error),
       });
       return { ok: false };
