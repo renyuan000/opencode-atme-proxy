@@ -17,7 +17,7 @@
 1. 每个群、每个私聊使用自己的 state 目录，不把不同聊天混进一个消息库。
 2. 消息 DB 按聊天 + 年/季拆分：messages/<year>/<qn>.db。
 3. state.db 每个聊天一个，不按季度拆，保存任务、审批、通知、索引和消息事件。
-4. 季度消息 DB 中的正文不可变；撤回/删除/修正通过 state.db.message_events 表达。
+4. 季度消息 DB 不重复写正文；撤回/删除允许受控标记更新，并同步写 state.db.message_events。
 5. 跨聊天只存指针和必要快照，不建全局跨聊天消息 DB。
 6. 任务/审批/通知仍按来源聊天保存；跨群汇总通过轻量索引或启动扫描，后续可升级为 control.db。
 ```
@@ -59,6 +59,7 @@ groups/私聊__oc_xxx/
 
 说明：
 
+- 下面是目标路径；当前 `state.db` 仍在 `cache/state.db`，消息已按季度拆分。
 - `state.db`：该聊天的任务、审批、通知、索引、消息事件。
 - `messages/YYYY/qN.db`：该聊天该季度的消息正文和引用关系。
 - 季度消息 DB 之间不共享表；需要时由 `MessageStore` 路由。
@@ -110,7 +111,7 @@ CREATE INDEX idx_messages_quote ON messages(quote_chat_id, quote_message_id);
 约束：
 
 - `message_id` 在单聊天内唯一；跨聊天用 `chat_id + message_id` 标识。
-- 正文不可变。撤回、删除、修正只写 `state.db.message_events`。
+- 正文不重复写入。撤回/删除允许受控更新标记，并保留 `original_text`、同步写 `state.db.message_events`。
 - 机器人回复也写入同一时间线，`direction=outbound`。
 - 引用快照只保存副本；源消息仍以源聊天 DB 为准。
 
@@ -119,6 +120,8 @@ CREATE INDEX idx_messages_quote ON messages(quote_chat_id, quote_message_id);
 ## 4. state.db
 
 `state.db` 每个聊天一个，按聊天连续使用，不按季度拆。
+
+> 目标路径是聊天根目录 `state.db`；当前实现仍位于 `cache/state.db`，迁移后统一。
 
 ### 4.1 已有/目标表
 
@@ -408,73 +411,44 @@ message_index 保留期
 - 撤回/删除保留原文
 - 机器人回复进入消息时间线
 - 跨聊天引用注入 reply/analysis prompt
-
-尚未实现：
-
 - `messages/<year>/<qn>.db` 分季
 - 每聊天 `state.db.message_index`
 - `state.db.message_events`
-- 季度切换与跨季度路由
+- 季度消息库拆分与跨季度路由
 - 消息清理/retention/purge
+- legacy `cache/messages.db` 一次性迁移
+
+尚未实现：
+
 - 修正回复 `replaces_message_id`
 - 私聊历史回填
 - 审批/pending 全面迁入 `state.db`
 - 跨群任务/审批全局索引
+- 跨季度引用远程补链
 
-当前实际路径仍是：
+当前实际路径：
 
 ```text
-groups/<群>/cache/messages.db       单文件
-groups/<群>/cache/state.db          任务控制
-groups/<群>/pending.json            待审批
-groups/<群>/approvals/*.json        审批
+groups/<群>/messages/<year>/qN.db   新消息（按年/季拆分）
+groups/<群>/cache/messages.db       旧库 legacy fallback
+groups/<群>/cache/state.db          任务、事件、通知、消息索引
+groups/<群>/pending.json            待审批（部分，待迁入 state.db）
+groups/<群>/approvals/*.json        审批（部分，待迁入 state.db）
 ```
 
 ---
 
-## 10. 季度 DB 是否只读
+## 10. 季度 DB 写入规则
 
-结论：**不把“过季只读”作为硬规则。它有意义，但意义有限。**
+结论：**不做“过季只读”，也不做封存。**
 
-只读真正有用的场景：
-
-- 季度文件作为不可变归档备份
-- 防止运行期误写
-- 备份/审计期间保证文件稳定
-
-对本系统不适合作为硬约束：
-
-- 撤回、删除、修正本来就需要改状态
-- 为了只读而引入完整事件投影层，复杂度和收益不匹配
-- 文件只读不能替代权限、审计或清理
-- 需要修复数据时仍然要人工改权限
-- SQLite 连接只读还会增加运维复杂度
-
-推荐方案：
-
-```text
-季度 DB 默认保持可写
-正文只追加，不原地修改
-撤回/删除/修正通过受控更新或 message_events 表达
-备份/归档时才临时只读
-```
-
-也就是说：
-
-- **正文不可变**是应用层约束，不是文件系统只读
-- `message_events` 保留，用于审计和状态投影
-- 不要求旧季度文件永久只读
-- 清理旧季度仍然可以归档/删除整个文件
-
-只有一种情况建议真正只读：
-
-```text
-该季度已经导出为冷备份，且不再接受任何在线修复
-```
-
-除此之外，过季只读带来的收益很小，反而增加撤回/修正和故障修复成本。
-
----
+- 季度只由消息 `at` 决定。
+- 新消息进入当前季度，回填进入历史季度。
+- 季度 DB 默认保持可写。
+- 正文不重复写入；撤回/删除只做受控标记更新。
+- 撤回、删除、修正同步写 `message_events`，并保留原文。
+- 只有导出冷备份时才建议文件级只读。
+- 不引入季度生命周期状态，不需要 `sealed_at`。
 
 ## 11. 最优性评估
 
@@ -498,14 +472,13 @@ groups/<群>/approvals/*.json        审批
 
 - 如果群数量很多、需要全局全文搜索，单实例单季度 DB 更好。
 - 如果需要跨群任务/审批强一致，必须有全局控制库或索引。
-- 如果不想引入 `message_events`，季度 DB 就不能真正只读。
 
 最终判断：
 
 ```text
 每聊天独立 state：正确
 消息按聊天 + 年季拆 DB：正确
-季度 DB 正文不可变 + state.db 事件：推荐
+季度 DB 正文不重复写 + 受控标记 + state.db 事件：推荐
 跨聊天只存指针和快照：正确
 任务/审批/通知独立于消息：正确
 全局 messages DB：不需要
@@ -556,13 +529,14 @@ P2：
 
 以下问题在初稿里描述不足，实施时必须补齐：
 
-### 14.1 季度封存与写入规则
+### 14.1 季度边界与写入规则
 
-- `messages/<year>/<qn>.db` 需要明确的季度边界，但不强制文件只读。
-- “封存”只表示该季度不再作为当前写入目标，不表示文件不可写。
-- 正文仍然只追加、不原地修改；撤回/删除/修正走受控更新或事件。
-- 回填历史消息时按 `at` 路由到对应季度；如果该季度已归档，走受控修复流程。
+- `messages/<year>/<qn>.db` 只由消息 `at` 决定归属，不需要显式封存。
+- 新消息自然进入当前季度；旧消息回填进入历史季度。
+- 不做文件级只读，也不要求“封存标记”。
+- 正文不重复写入；撤回/删除只做受控标记更新，并同步写事件。
 - 季度边界按固定 `Asia/Shanghai`，不能跟随宿主时区变化。
+- 只有在删除旧库前做一次迁移校验，不需要季度生命周期状态。
 
 ### 14.2 消息索引与事件是强依赖
 
@@ -654,7 +628,7 @@ groups/<chat>/messages/
 
 至少需要新增：
 
-- 季度路由与封存
+- 季度路由与边界
 - 同季度/跨季度 replyChain
 - message_index 定位与缺失
 - 撤回/删除事件覆盖
@@ -775,15 +749,14 @@ P0-5  清理、VACUUM、跨季度补链
 - 新消息按 `messages/<year>/<qn>.db` 路由
 - 文件名为小写 `q1.db` ... `q4.db`
 - 读取合并当前季度与历史季度
-- 旧 `cache/messages.db` 作为只读 legacy fallback，暂不删除
+- 旧 `cache/messages.db` 作为 legacy fallback，暂不删除
 - 跨季度 `recent/find/thread/replyChain` 已支持
 - 旧库与新库按 message_id 去重
 - 测试 246/246
 
 仍需：
 
-- 旧 `cache/messages.db` 正式迁移到季度库
-- 季度封存/目录索引
+- 旧 `cache/messages.db` 下线
 - 跨季度引用远程补链
 - `VACUUM` 按季度执行
 
@@ -793,6 +766,13 @@ P0-5  清理、VACUUM、跨季度补链
 - 按消息 `at` 写入对应季度 DB
 - 保留引用、方向、撤回/删除、trace、原始文本等字段
 - 迁移完成后写 `.legacy-migrated`
-- 旧库暂时保留作为只读 fallback
+- 旧库暂时保留作为 fallback
 - 迁移测试通过
+- 测试 247/247
+
+### 2026-12-03 查询使用 message_index
+
+- `QuarterMessageArchive.find` 先按 `state.db.message_index` 定位季度
+- 只有索引缺失时才回退扫描季度库和 legacy
+- 跨聊天引用、撤回/删除、修正定位都会走索引优先
 - 测试 247/247

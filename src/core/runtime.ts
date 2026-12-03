@@ -535,6 +535,7 @@ export class ProxyRuntime {
     this.messageArchives = new ScopedMessageArchives(
       this.groupState,
       this.logger.child("message-archives"),
+      (chatId, messageId) => this.taskLinks.database(chatId).getMessageIndex(messageId),
     );
     this.ownerTargets = new OwnerTargetStore(
       join(this.stateDir, "owner-target.json"),

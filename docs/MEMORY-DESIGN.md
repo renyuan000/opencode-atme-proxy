@@ -20,7 +20,7 @@
 - **新消息要做历史关联**：先判事件单元是否完整；不完整才回溯，硬上限 50 条 / 7 天，结合记忆与未关闭任务。
 - **临时 child session 不是长期记忆**，7 天归档 / 30 天删除；conversation 锚点、群/私聊会话、角色 worker 为持久会话，不参与该清理。
 - **上下文以事件单元为单位组装**：完整则独立处理，不完整才按需回溯。
-- **群会话是唯一群事实源**；角色 worker 持久，任务上下文按 job 隔离。
+- **原始消息归档 + state.db 是群事实源**；群会话只做协调/调度，角色 worker 持久，任务上下文按 job 隔离。
 - 不做五层目录、不做复杂信任模型、不做大批指标；保持最小可用。
 
 ---
@@ -101,7 +101,8 @@ A 解决“同一句话被拆成几条发”，B 解决“隔很久补充同一�
       group-knowledge.json          初始/持续演进的群画像
       group-knowledge-history.jsonl 群画像变更历史
       chat-context.json           本群/私聊最近聊天窗口 / 7 天
-      group-context.json          本群摘要
+      rolling-context.json         本群滚动摘要（有来源、可失效）
+      group-context.json          旧群摘要兼容文件（不再作为事实源）
       dm-context.json             私聊长期摘要/偏好/决策/目标（仅私聊）
       memory.json                 本群记忆兼容文件
       document-cache.json         在线文档正文缓存（7 天）
@@ -261,7 +262,7 @@ A 解决“同一句话被拆成几条发”，B 解决“隔很久补充同一�
 
 ## 6. 事件单元聚合（v1.3 目标；当前已实现基本窗口）
 
-触发：@我 或 @机器人 的消息；普通相关消息也会持续 ingest 到群会话，只是不触发回复。
+触发：@我 或 @机器人 的消息；普通相关消息会持续归档到聊天上下文和消息库，只是不触发回复。
 
 规则：
 
@@ -492,8 +493,8 @@ C. 同群未关闭任务（7 天内，最多 5 个）
 
 | 会话                    | 数量          | 持久     | 职责                                            | 清理 |
 |-------------------------|---------------|----------|-------------------------------------------------|------|
-| Owner DM 锚点           | 每个私聊 1    | 是       | owner 私聊上下文、审批、跨群摘要                  | 长期 |
-| 群会话                  | 每个群 1      | 是       | 唯一群事实源：聚合、组装、摘要、记忆整理、调度    | 长期 |
+| Owner DM 锚点           | 每个私聊 1    | 是       | owner 私聊上下文、审批、跨群滚动摘要              | 长期 |
+| 群会话                  | 每个群 1      | 是       | 聚合、组装、调度；事实源是归档/state.db，不是会话 | 长期 |
 | 扫描器                  | 1             | 状态持久 | 周期拉历史、去重、游标；默认不跑 LLM              | 长期 |
 | reply worker            | 角色池        | 是       | 代答草稿（fork 群会话快照）                       | 长期 |
 | analyst worker          | 角色池        | 是       | 任务分析（fork）                                  | 长期 |
@@ -525,17 +526,17 @@ wechat:accountA:dm:wxid_...
 - 扫描器是确定性代码 + 游标，只有拿不准的消息才升级给 LLM 过滤。
 - 现有配置 `maxChildrenPerTask` / `maxChildrenGlobal` 语义上对应 `maxJobsPerTask` / `maxWorkersGlobal`，v1.3 不新增键；`depth=1`；超出排队，不拒绝。
 
-当前实现：群摘要会话独立持久（conversation key 绑定），每 `summaryEveryMessages` 条更新一次，单写者串行；摘要注入 reply 与 analysis。reply/analysis/review 为每个 conversation 持久 worker，execution 仍为每任务临时 child。私聊使用自己的 conversation anchor，不与群共用；私聊另有 `dm-context.json`，保存摘要、偏好、决策、目标、未解决问题和 `sessionEpoch`。
+当前实现：reply/analysis/review 为每个 conversation 持久 worker，execution 仍为每任务临时 child。滚动摘要由 `rolling-context.json` 维护，按消息量触发、可失效、可重建，并注入 reply 与 analysis；旧群摘要会话已禁用。私聊使用自己的 conversation anchor，不与群共用；私聊另有 `dm-context.json`，保存偏好、决策、目标、未解决问题和 `sessionEpoch`。
 
 ### 12.1 上下文所有权（防串味）
 
 | 上下文       | 归属        | 生命周期 | 内容                               |
 |--------------|-------------|----------|------------------------------------|
-| 群事实       | 群会话独占  | 长期     | 群消息、决策、任务、摘要              |
+| 群事实       | 归档/state.db | 长期   | 原始消息、决策、任务、滚动摘要        |
 | 角色工作记忆 | 每个 worker | 长期     | 规范、工具偏好、历史产出索引         |
 | 任务上下文   | 每个 job    | 短期     | 群会话推来的事件单元 + 引用 + 约束 |
 
-- worker 不得自建群记忆；群事实只认群会话。
+- worker 不得自建群记忆；群事实只认原始归档和 state.db。
 - 角色记忆只存经验与索引，不存他人任务细节。
 - job 结束清空任务上下文；需要时重新推送。
 

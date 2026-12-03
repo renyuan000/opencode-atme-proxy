@@ -21,11 +21,11 @@
 
 - 每个群一个 coordinator session，只作锚点，不跑 prompt，避免 `SessionBusyError`。
 - 每个私聊 conversation 一个 coordinator session；单 owner、单机器人时通常就是一个 owner DM。
-- 每个 conversation 一个持久摘要/上下文会话，维护长期摘要与决策。
+- 每个 conversation 使用持久 worker；滚动摘要由本地 `rolling-context.json` 维护，不依赖旧群摘要会话。
 - `reply`、`analysis`、`review` 复用每个 conversation 的持久 worker，同一 worker 串行执行 job。
 - `execution` 仍是每任务临时 child，在独立 worktree 中执行。
 - 不存在“所有群共用一个全局 LLM session”的设计。
-- worker 与群摘要会话不参与 7/30 清理；execution child 完成 7 天归档、30 天删除。
+- worker 与滚动摘要存储不参与 7/30 清理；execution child 完成 7 天归档、30 天删除。
 - 关闭 `subagents.enabled` 可退回“每条消息独立 session”的旧行为。
 - 内置三个 agent 定义：`.opencode/agents/atme-analyst.md`、`atme-executor.md`、`atme-reviewer.md`。
 
@@ -33,7 +33,7 @@
 
 详细评审见 `docs/SESSION-ARCHITECTURE-REVIEW.md`。结论：
 
-- **采纳**：每个 conversation 一个 coordinator 锚点 + 持久摘要/上下文会话；reply/analysis/review 每 conversation 持久 worker，execution 每任务临时 child。
+- **采纳**：每个 conversation 一个 coordinator 锚点 + 持久 worker；滚动摘要由本地存储维护；execution 每任务临时 child。
 - **不采纳**：全局 LLM 主 session、按人拆 subagent、用 subagent 做轮询、主 session 存聊天历史、每条消息建 root session。
 - **快慢路径分离**：分类/必要性/通知走快路径（秒级）；分析/执行/评审走 child（分钟级，不阻塞）。
 - **生命周期**：root 长期保留；child 完成 7 天归档、30 天删除；每任务最多 3 个 child，全局 8，depth=1。
@@ -108,20 +108,22 @@ groups/<群名__短ID>/
   group-knowledge.json  初始/持续演进的群画像
   group-knowledge-history.jsonl 群画像变更历史
   chat-context.json   本群最近上下文（默认 50 条 / 7 天）
-  group-context.json  本群摘要
+  rolling-context.json 本群滚动摘要（有来源、可失效）
+  group-context.json  旧群摘要兼容文件（不再作为事实源）
   memory.json         本群记忆兼容文件
   document-cache.json 在线文档正文缓存（7 天）
   document-refs.json  在线文档 URL/来源记录（90 天）
   memory/             本群记忆分片 + history/
   replies/            本群证据（YYYY-MM.jsonl + pointer.json + index.jsonl）
   evidence/           本群历史聊天证据
-  tasks/              本群任务
+  cache/state.db      本群任务、事件、通知、消息索引（当前实际路径）
+  messages/           本群消息，按年/季拆分（YYYY/qN.db）
   jobs/               本群持久任务记录
   analyses/           本群分析
-  approvals/          本群审批
+  approvals/          本群审批（部分仍为 JSON，待迁入 state.db）
   executions/         本群执行
   reviews/            本群评审
-  pending.json        本群待审批卡
+  pending.json        本群待审批卡（待迁入 state.db）
   sessions.json       本群 coordinator/group/worker/child 映射
   sent-replies.json   本群已发送回复
   cursors.json        本群游标
@@ -208,5 +210,5 @@ P2：
 
 - 第二个平台适配器（Slack/Telegram/DingTalk/企微）。
 - 跨发送人/thread 语义合并、任务优先级；同发送人 late follow-up 已实现。
-- 跨群/长期知识提炼；群摘要已经存在。
+- 跨群/长期知识提炼；分层上下文与滚动摘要已落地。
 - Web 审批降级（无卡片平台）。

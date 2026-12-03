@@ -347,7 +347,7 @@ export class ProxyRuntime {
         this.groupKnowledge = new ScopedGroupKnowledge(this.groupState, this.logger.child("group-knowledge"));
         this.memberProfiles = new ScopedMemberProfiles(this.groupState, this.logger.child("member-profiles"));
         this.rollingContext = new ScopedRollingContext(this.groupState, this.logger.child("rolling-context"));
-        this.messageArchives = new ScopedMessageArchives(this.groupState, this.logger.child("message-archives"));
+        this.messageArchives = new ScopedMessageArchives(this.groupState, this.logger.child("message-archives"), (chatId, messageId) => this.taskLinks.database(chatId).getMessageIndex(messageId));
         this.ownerTargets = new OwnerTargetStore(join(this.stateDir, "owner-target.json"), this.logger.child("owner-target"));
         this.ownerDmAnchor = new DmAnchorStore(join(this.stateDir, "owner-dm-anchor.json"), this.logger.child("dm-anchor"));
         this.ownerAccess = new OwnerAccessService({

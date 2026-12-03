@@ -78,7 +78,7 @@ ATME_OPENCODE_URL=http://127.0.0.1:19876
 | `repos[]`                              | 旧模式开发执行仓库白名单、测试/lint 命令  |
 | `context.storeMediaPlaceholders`       | 非 @ 的图片/文件等也存占位符，默认 true   |
 | `evidence.retentionDays`               | 群证据保留天数，默认 720                  |
-| `groupSession.summaryEveryMessages`    | 每 N 条消息更新群摘要，默认 8             |
+| `groupSession.summaryEveryMessages`    | 历史配置；旧群摘要已禁用，当前不再作为上下文来源 |
 | `context.storeAllGroupMessages`        | 普通群文本也存上下文与证据，默认 true     |
 
 **owner（“我”）怎么确定**
