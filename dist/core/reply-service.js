@@ -357,6 +357,7 @@ export class ReplyService {
         const quoteBlock = await this.options.contextService.quotedContext(message);
         const quotedChain = quoteBlock.length > 0 ? [] : await this.loadQuotedChain(message);
         quoteBlock.push(...quotedChain);
+        quoteBlock.push(...(await this.options.contextService.archivedQuote(message)));
         const historyBlock = message.chat.kind === "group" &&
             (message.replyToMessageId ||
                 /(旧|历史|之前|刚才|上下文|综合|这个事情|那条|上一条|前面的)/.test(message.text))

@@ -61,6 +61,29 @@ export class ContextService {
     return "";
   }
 
+  async archivedQuote(message: IncomingMessage): Promise<string[]> {
+    if (!this.options.config.context.enabled) return [];
+    const archive = this.options.archiveFor?.(message.chat.id);
+    const record = archive?.find(message.chat.id, [message.messageId])[0];
+    const quote = record?.quote;
+    if (!quote?.text) return [];
+    const crossChat = Boolean(quote.chatId && quote.chatId !== message.chat.id);
+    const source = crossChat ? `跨聊天引用（来源会话：${quote.chatId}）` : "引用";
+    if (crossChat && quote.chatId && quote.messageId) {
+      const sourceArchive = this.options.archiveFor?.(quote.chatId);
+      const chain = sourceArchive?.replyChain(quote.chatId, quote.messageId, 5) ?? [];
+      if (chain.length > 0) {
+        return chain.map(
+          (item) =>
+            `- ${source} ${item.senderName ?? item.senderId}: ${truncateMiddle(item.text, 500)}`,
+        );
+      }
+    }
+    return [
+      `- ${source} ${quote.senderName ?? quote.senderId ?? "未知"}: ${truncateMiddle(quote.text, 500)}`,
+    ];
+  }
+
   async recentConversation(
     platform: string,
     chatId: string,
@@ -250,6 +273,15 @@ export class ContextService {
     const sourceMessages = sourceEntries.map(
       (item) => `${item.senderName ?? item.senderId}: ${truncateMiddle(item.text, 400)}`,
     );
+    const crossChatQuotes = (archive?.find(task.chatId, task.messageIds ?? []) ?? [])
+      .flatMap((item) =>
+        item.quote?.text
+          ? [
+              `[跨聊天引用 ${item.quote.chatId ?? task.chatId}] ${item.quote.senderName ?? item.quote.senderId ?? "未知"}: ${truncateMiddle(item.quote.text, 400)}`,
+            ]
+          : [],
+      );
+    sourceMessages.unshift(...crossChatQuotes);
     const supplements = (task.supplements ?? []).map(
       (item) => `${item.senderName ?? item.senderId ?? "owner"}: ${truncateMiddle(item.text, 400)}`,
     );

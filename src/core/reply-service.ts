@@ -500,6 +500,7 @@ export class ReplyService {
     const quoteBlock = await this.options.contextService.quotedContext(message);
     const quotedChain = quoteBlock.length > 0 ? [] : await this.loadQuotedChain(message);
     quoteBlock.push(...quotedChain);
+    quoteBlock.push(...(await this.options.contextService.archivedQuote(message)));
     const historyBlock =
       message.chat.kind === "group" &&
       (message.replyToMessageId ||

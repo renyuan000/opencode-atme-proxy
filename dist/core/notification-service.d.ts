@@ -25,6 +25,12 @@ export interface NotificationServiceOptions {
         at: number;
     }>;
     ownerOpenId(): string | undefined;
+    archiveOutbound?(message: IncomingMessage, input: {
+        text: string;
+        sentMessageId: string;
+        replyToMessageId?: string;
+        sourceMessageId?: string;
+    }): void;
 }
 export declare class NotificationService {
     private readonly options;

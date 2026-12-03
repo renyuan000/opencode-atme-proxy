@@ -949,6 +949,17 @@ export class ProxyRuntime {
       sentReplies: this.sentReplies as unknown as SentReplyStore,
       chatNames: this.chatNames,
       ownerOpenId: () => this.ownerOpenId(),
+      archiveOutbound: (message, input) => {
+        this.messageArchives.forChat(message.chat.id).appendOutbound({
+          chatId: message.chat.id,
+          platform: message.platform,
+          messageId: input.sentMessageId,
+          text: input.text,
+          replyToMessageId: input.replyToMessageId,
+          sourceMessageId: input.sourceMessageId,
+          traceId: input.sourceMessageId ?? input.sentMessageId,
+        });
+      },
     });
     this.permissionBridge = new PermissionBridge({
       bridge: this.options.bridge,
@@ -1662,6 +1673,7 @@ export class ProxyRuntime {
           break;
         }
         await this.options.platform.recallMessage(reply.chatId, reply.sentMessageId);
+        this.messageArchives.forChat(reply.chatId).markRecalled(reply.chatId, reply.sentMessageId);
         await this.sentReplies.markRecalled(reply.id);
         this.logger.info("recalled bot reply after source message recall", {
           sourceMessageId: event.messageId,
@@ -1874,6 +1886,8 @@ export class ProxyRuntime {
     if (message.chat.kind === "group") {
       this.archiveGroupMessage(message);
       this.maybeRefreshMemberProfiles(message.chat.id);
+    } else {
+      this.archiveGroupMessage(message);
     }
     if (message.chat.kind === "direct") {
       if (await this.claimOwner(message)) {
@@ -4695,7 +4709,65 @@ export class ProxyRuntime {
     const addressedTo = message.mentions
       .map((mention) => mention.id)
       .filter((id) => id && id !== ownerId && id !== botId);
-    this.messageArchives.forChat(message.chat.id).append(message, addressedTo);
+    const archive = this.messageArchives.forChat(message.chat.id);
+    const parent = message.replyToMessageId
+      ? archive.find(message.chat.id, [message.replyToMessageId])[0]
+      : undefined;
+    archive.append(message, addressedTo, {
+      traceId: message.messageId,
+      ...(parent
+        ? {
+            quote: {
+              messageId: parent.messageId,
+              chatId: parent.chatId,
+              platform: parent.platform,
+              senderId: parent.senderId,
+              ...(parent.senderName ? { senderName: parent.senderName } : {}),
+              text: parent.text,
+              at: parent.at,
+            },
+          }
+        : {}),
+    });
+    if (parent) return;
+    void this.attachArchivedQuote(message).catch((error) => {
+      this.logger.warn("failed to attach archived quote", {
+        messageId: message.messageId,
+        error: toErrorMessage(error),
+      });
+    });
+  }
+
+  private async attachArchivedQuote(message: IncomingMessage): Promise<void> {
+    if (!message.replyToMessageId) return;
+    const archive = this.messageArchives.forChat(message.chat.id);
+    let parent = archive.find(message.chat.id, [message.replyToMessageId])[0];
+    if (!parent && this.options.platform.fetchMessage) {
+      const fetched = await this.options.platform.fetchMessage(message.replyToMessageId);
+      if (fetched) {
+        const ownerId = this.ownerOpenId();
+        const botId = this.config.platforms.feishu.botOpenId;
+        const addressedTo = fetched.mentions
+          .map((mention) => mention.id)
+          .filter((id) => id && id !== ownerId && id !== botId);
+        this.messageArchives
+          .forChat(fetched.chat.id)
+          .append(fetched, addressedTo, { traceId: fetched.messageId });
+        parent = this.messageArchives
+          .forChat(fetched.chat.id)
+          .find(fetched.chat.id, [fetched.messageId])[0];
+      }
+    }
+    if (!parent) return;
+    archive.attachQuote(message.chat.id, message.messageId, {
+      messageId: parent.messageId,
+      chatId: parent.chatId,
+      platform: parent.platform,
+      senderId: parent.senderId,
+      ...(parent.senderName ? { senderName: parent.senderName } : {}),
+      text: parent.text,
+      at: parent.at,
+    });
   }
 
   private isFileRelevant(

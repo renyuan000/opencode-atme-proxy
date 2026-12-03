@@ -217,6 +217,7 @@ export declare class ProxyRuntime {
     private maybeRefreshMemberProfiles;
     private backfillMessageArchives;
     private archiveGroupMessage;
+    private attachArchivedQuote;
     private isFileRelevant;
     private handleGroupScan;
     private analyzeTask;

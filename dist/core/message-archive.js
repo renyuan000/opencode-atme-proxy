@@ -19,21 +19,79 @@ export class MessageArchive {
         sender_name TEXT,
         text TEXT NOT NULL,
         at INTEGER NOT NULL,
+        received_at INTEGER,
+        seq INTEGER,
+        direction TEXT NOT NULL DEFAULT 'inbound',
         reply_to_message_id TEXT,
+        reply_to_chat_id TEXT,
         thread_id TEXT,
+        source_message_id TEXT,
         mentions_json TEXT NOT NULL DEFAULT '[]',
+        mention_names_json TEXT NOT NULL DEFAULT '[]',
         addressed_to_json TEXT NOT NULL DEFAULT '[]',
         attachments_json TEXT NOT NULL DEFAULT '[]',
+        quote_message_id TEXT,
+        quote_chat_id TEXT,
+        quote_platform TEXT,
+        quote_sender_id TEXT,
+        quote_sender_name TEXT,
+        quote_text TEXT,
+        quote_at INTEGER,
+        trace_id TEXT,
+        original_text TEXT,
+        recalled_at INTEGER,
+        deleted_at INTEGER,
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (chat_id, message_id)
       );
+    `);
+        this.migrate();
+        this.db.exec(`
       CREATE INDEX IF NOT EXISTS idx_messages_chat_at
         ON messages(chat_id, at);
+      CREATE INDEX IF NOT EXISTS idx_messages_chat_seq
+        ON messages(chat_id, seq);
       CREATE INDEX IF NOT EXISTS idx_messages_reply
         ON messages(chat_id, reply_to_message_id);
       CREATE INDEX IF NOT EXISTS idx_messages_thread
         ON messages(chat_id, thread_id);
+      CREATE INDEX IF NOT EXISTS idx_messages_trace
+        ON messages(trace_id);
+      CREATE INDEX IF NOT EXISTS idx_messages_quote
+        ON messages(quote_chat_id, quote_message_id);
     `);
+    }
+    migrate() {
+        const columns = new Set(this.db.prepare("PRAGMA table_info(messages)").all().map((column) => column.name));
+        const additions = [
+            ["received_at", "INTEGER"],
+            ["seq", "INTEGER"],
+            ["direction", "TEXT NOT NULL DEFAULT 'inbound'"],
+            ["reply_to_chat_id", "TEXT"],
+            ["source_message_id", "TEXT"],
+            ["mention_names_json", "TEXT NOT NULL DEFAULT '[]'"],
+            ["quote_message_id", "TEXT"],
+            ["quote_chat_id", "TEXT"],
+            ["quote_platform", "TEXT"],
+            ["quote_sender_id", "TEXT"],
+            ["quote_sender_name", "TEXT"],
+            ["quote_text", "TEXT"],
+            ["quote_at", "INTEGER"],
+            ["trace_id", "TEXT"],
+            ["original_text", "TEXT"],
+            ["recalled_at", "INTEGER"],
+            ["deleted_at", "INTEGER"],
+        ];
+        for (const [name, type] of additions) {
+            if (!columns.has(name))
+                this.db.exec(`ALTER TABLE messages ADD COLUMN ${name} ${type}`);
+        }
+    }
+    nextSeq(chatId) {
+        const row = this.db
+            .prepare("SELECT COALESCE(MAX(seq), 0) + 1 AS next FROM messages WHERE chat_id = ?")
+            .get(chatId);
+        return row.next;
     }
     appendContext(message, platform = "feishu", chatId) {
         const targetChat = chatId ?? "";
@@ -42,31 +100,63 @@ export class MessageArchive {
             .get(targetChat, message.messageId);
         if (exists)
             return;
+        const now = Date.now();
         this.db.prepare(`INSERT OR IGNORE INTO messages(
         chat_id, message_id, platform, sender_id, sender_name, text, at,
-        reply_to_message_id, thread_id, mentions_json, addressed_to_json,
+        received_at, seq, direction, reply_to_message_id, reply_to_chat_id,
+        thread_id, mentions_json, mention_names_json, addressed_to_json,
         attachments_json, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(targetChat, message.messageId, platform, message.senderId, message.senderName ?? null, message.text, message.at, message.replyToMessageId ?? null, message.threadId ?? null, JSON.stringify([]), JSON.stringify(message.addressedTo ?? []), JSON.stringify(message.attachments ?? []), Date.now());
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'inbound', ?, ?, ?, ?, ?, ?, ?, ?)`).run(targetChat, message.messageId, platform, message.senderId, message.senderName ?? null, message.text, message.at, now, this.nextSeq(targetChat), message.replyToMessageId ?? null, targetChat, message.threadId ?? null, JSON.stringify([]), JSON.stringify([]), JSON.stringify(message.addressedTo ?? []), JSON.stringify(message.attachments ?? []), now);
     }
-    append(message, addressedTo = []) {
+    append(message, addressedTo = [], options = {}) {
         const exists = this.db
             .prepare("SELECT 1 FROM messages WHERE chat_id = ? AND message_id = ?")
             .get(message.chat.id, message.messageId);
         if (exists)
             return;
+        const now = Date.now();
+        const quote = options.quote;
         this.db
             .prepare(`INSERT OR IGNORE INTO messages(
           chat_id, message_id, platform, sender_id, sender_name, text, at,
-          reply_to_message_id, thread_id, mentions_json, addressed_to_json,
-          attachments_json, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-            .run(message.chat.id, message.messageId, message.platform, message.sender.id, message.sender.displayName ?? null, message.text, message.createdAt, message.replyToMessageId ?? null, message.threadId ?? null, JSON.stringify(message.mentions.map((mention) => mention.id)), JSON.stringify(addressedTo), JSON.stringify(message.attachments ?? []), Date.now());
+          received_at, seq, direction, reply_to_message_id, reply_to_chat_id,
+          thread_id, mentions_json, mention_names_json, addressed_to_json,
+          attachments_json, quote_message_id, quote_chat_id, quote_platform,
+          quote_sender_id, quote_sender_name, quote_text, quote_at,
+          trace_id, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'inbound', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+            .run(message.chat.id, message.messageId, message.platform, message.sender.id, message.sender.displayName ?? null, message.text, message.createdAt, now, this.nextSeq(message.chat.id), message.replyToMessageId ?? null, options.replyToChatId ?? message.chat.id, message.threadId ?? null, JSON.stringify(message.mentions.map((mention) => mention.id)), JSON.stringify(message.mentions.map((mention) => mention.displayName ?? "").filter(Boolean)), JSON.stringify(addressedTo), JSON.stringify(message.attachments ?? []), quote?.messageId ?? null, quote?.chatId ?? null, quote?.platform ?? null, quote?.senderId ?? null, quote?.senderName ?? null, quote?.text ?? null, quote?.at ?? null, options.traceId ?? null, now);
+    }
+    appendOutbound(input) {
+        const exists = this.db
+            .prepare("SELECT 1 FROM messages WHERE chat_id = ? AND message_id = ?")
+            .get(input.chatId, input.messageId);
+        if (exists)
+            return;
+        const now = Date.now();
+        this.db
+            .prepare(`INSERT OR IGNORE INTO messages(
+          chat_id, message_id, platform, sender_id, sender_name, text, at,
+          received_at, seq, direction, reply_to_message_id, reply_to_chat_id,
+          thread_id, source_message_id, mentions_json, mention_names_json,
+          addressed_to_json, attachments_json, trace_id, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'outbound', ?, ?, ?, ?, '[]', '[]', '[]', '[]', ?, ?)`)
+            .run(input.chatId, input.messageId, input.platform, input.senderId ?? "bot", input.senderName ?? "机器人", input.text, input.at ?? now, now, this.nextSeq(input.chatId), input.replyToMessageId ?? null, input.chatId, input.threadId ?? null, input.sourceMessageId ?? null, input.traceId ?? null, now);
+    }
+    attachQuote(chatId, messageId, quote) {
+        this.db
+            .prepare(`UPDATE messages SET
+          quote_message_id = ?, quote_chat_id = ?, quote_platform = ?,
+          quote_sender_id = ?, quote_sender_name = ?, quote_text = ?, quote_at = ?,
+          reply_to_chat_id = COALESCE(?, reply_to_chat_id), updated_at = ?
+         WHERE chat_id = ? AND message_id = ?`)
+            .run(quote.messageId, quote.chatId ?? chatId, quote.platform ?? null, quote.senderId ?? null, quote.senderName ?? null, quote.text, quote.at ?? null, quote.chatId ?? null, Date.now(), chatId, messageId);
     }
     recent(chatId, limit = 50, since = 0) {
         const rows = this.db
             .prepare(`SELECT * FROM messages
          WHERE chat_id = ? AND at >= ?
-         ORDER BY at DESC LIMIT ?`)
+         ORDER BY at DESC, seq DESC LIMIT ?`)
             .all(chatId, since, limit);
         return rows.reverse().map((row) => this.toMessage(row));
     }
@@ -83,21 +173,22 @@ export class MessageArchive {
         const rows = this.db
             .prepare(`SELECT * FROM messages
          WHERE chat_id = ? AND thread_id = ?
-         ORDER BY at DESC LIMIT ?`)
+         ORDER BY at DESC, seq DESC LIMIT ?`)
             .all(chatId, threadId, limit);
         return rows.reverse().map((row) => this.toMessage(row));
     }
     replyChain(chatId, messageId, maxDepth = 5) {
         const result = [];
+        let currentChat = chatId;
         let current = messageId;
         const seen = new Set();
         for (let depth = 0; depth < maxDepth; depth += 1) {
-            if (seen.has(current))
+            if (seen.has(`${currentChat}:${current}`))
                 break;
-            seen.add(current);
+            seen.add(`${currentChat}:${current}`);
             const row = this.db
                 .prepare("SELECT * FROM messages WHERE chat_id = ? AND message_id = ?")
-                .get(chatId, current);
+                .get(currentChat, current);
             if (!row)
                 break;
             const message = this.toMessage(row);
@@ -105,20 +196,31 @@ export class MessageArchive {
             if (!message.replyToMessageId)
                 break;
             current = message.replyToMessageId;
+            currentChat = message.replyToChatId ?? currentChat;
         }
         return result.reverse();
     }
     markRecalled(chatId, messageId) {
         this.db
             .prepare(`UPDATE messages
-         SET text = ?, attachments_json = ?, updated_at = ?
+         SET original_text = COALESCE(original_text, text),
+             text = ?, attachments_json = ?, recalled_at = ?, updated_at = ?
          WHERE chat_id = ? AND message_id = ?`)
-            .run("[已撤回]", "[]", Date.now(), chatId, messageId);
+            .run("[已撤回]", "[]", Date.now(), Date.now(), chatId, messageId);
+    }
+    markDeleted(chatId, messageId) {
+        this.db
+            .prepare(`UPDATE messages
+         SET original_text = COALESCE(original_text, text),
+             text = ?, attachments_json = ?, deleted_at = ?, updated_at = ?
+         WHERE chat_id = ? AND message_id = ?`)
+            .run("[已删除]", "[]", Date.now(), Date.now(), chatId, messageId);
     }
     close() {
         this.db.close();
     }
     toMessage(row) {
+        const quoteText = typeof row.quote_text === "string" && row.quote_text ? row.quote_text : undefined;
         return {
             platform: String(row.platform ?? "unknown"),
             chatId: String(row.chat_id ?? ""),
@@ -127,13 +229,42 @@ export class MessageArchive {
             ...(typeof row.sender_name === "string" ? { senderName: row.sender_name } : {}),
             text: String(row.text ?? ""),
             at: Number(row.at ?? 0),
+            receivedAt: Number(row.received_at ?? row.updated_at ?? 0),
+            seq: Number(row.seq ?? 0),
+            direction: row.direction === "outbound" ? "outbound" : "inbound",
             ...(typeof row.reply_to_message_id === "string"
                 ? { replyToMessageId: row.reply_to_message_id }
                 : {}),
+            ...(typeof row.reply_to_chat_id === "string"
+                ? { replyToChatId: row.reply_to_chat_id }
+                : {}),
             ...(typeof row.thread_id === "string" ? { threadId: row.thread_id } : {}),
+            ...(typeof row.source_message_id === "string"
+                ? { sourceMessageId: row.source_message_id }
+                : {}),
             mentions: this.parseArray(row.mentions_json),
+            mentionNames: this.parseArray(row.mention_names_json),
             addressedTo: this.parseArray(row.addressed_to_json),
             attachments: this.parseJsonArray(row.attachments_json),
+            ...(quoteText
+                ? {
+                    quote: {
+                        messageId: String(row.quote_message_id ?? ""),
+                        ...(typeof row.quote_chat_id === "string" ? { chatId: row.quote_chat_id } : {}),
+                        ...(typeof row.quote_platform === "string" ? { platform: row.quote_platform } : {}),
+                        ...(typeof row.quote_sender_id === "string" ? { senderId: row.quote_sender_id } : {}),
+                        ...(typeof row.quote_sender_name === "string"
+                            ? { senderName: row.quote_sender_name }
+                            : {}),
+                        text: quoteText,
+                        ...(typeof row.quote_at === "number" ? { at: row.quote_at } : {}),
+                    },
+                }
+                : {}),
+            ...(typeof row.trace_id === "string" ? { traceId: row.trace_id } : {}),
+            ...(typeof row.original_text === "string" ? { originalText: row.original_text } : {}),
+            ...(typeof row.recalled_at === "number" ? { recalledAt: row.recalled_at } : {}),
+            ...(typeof row.deleted_at === "number" ? { deletedAt: row.deleted_at } : {}),
         };
     }
     parseArray(value) {

@@ -20,6 +20,15 @@ export interface NotificationServiceOptions {
   sentReplies: SentReplyStore;
   chatNames: Map<string, { name: string; at: number }>;
   ownerOpenId(): string | undefined;
+  archiveOutbound?(
+    message: IncomingMessage,
+    input: {
+      text: string;
+      sentMessageId: string;
+      replyToMessageId?: string;
+      sourceMessageId?: string;
+    },
+  ): void;
 }
 
 export class NotificationService {
@@ -101,6 +110,12 @@ export class NotificationService {
         { chatId: message.chat.id, messageId: replyToMessageId ?? message.messageId },
         { kind: "text", text, uuid: stableUuid("owner-reply", message.messageId, sha256(text).slice(0, 16)) },
       );
+      this.options.archiveOutbound?.(message, {
+        text,
+        sentMessageId: result.messageId,
+        replyToMessageId: replyToMessageId ?? message.messageId,
+        sourceMessageId: message.messageId,
+      });
       try {
         await this.options.sentReplies.add({
           platform: message.platform,
@@ -209,6 +224,12 @@ export class NotificationService {
         { chatId: message.chat.id, messageId: replyToMessageId ?? message.messageId },
         { kind: "text", text, ...(mentions?.length ? { mentions } : {}), uuid: stableUuid(key) },
       );
+      this.options.archiveOutbound?.(message, {
+        text,
+        sentMessageId: result.messageId,
+        replyToMessageId: replyToMessageId ?? message.messageId,
+        sourceMessageId: message.messageId,
+      });
       this.options.outbound.add(key, message.chat.id);
       await this.options.outbound.flush();
       try {
