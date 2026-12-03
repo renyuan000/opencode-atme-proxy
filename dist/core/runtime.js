@@ -1698,14 +1698,18 @@ export class ProxyRuntime {
         const me = this.ownerOpenId();
         const ownerName = this.config.platforms.feishu.me.name;
         return ((Boolean(me) && message.mentions.some((mention) => mention.id === me)) ||
-            Boolean(ownerName && message.text.includes(`@${ownerName}`)));
+            Boolean(ownerName &&
+                (message.text.includes(`@${ownerName}`) ||
+                    message.mentions.some((mention) => mention.displayName === ownerName))));
     }
     isMentionBot(message) {
         const platform = this.options.platform;
         const bot = platform.getBotOpenId?.() ?? this.config.platforms.feishu.botOpenId;
         const botName = platform.getBotName?.();
         return ((Boolean(bot) && message.mentions.some((mention) => mention.id === bot)) ||
-            Boolean(botName && message.text.includes(`@${botName}`)));
+            Boolean(botName &&
+                (message.text.includes(`@${botName}`) ||
+                    message.mentions.some((mention) => mention.displayName === botName))));
     }
     async syncGroups() {
         const feishu = this.config.platforms.feishu;
