@@ -55,6 +55,7 @@ export class FeishuEventSource {
                         messageId: message.messageId,
                         chatId: message.chat.id,
                         mentions: message.mentions.length,
+                        mentionNames: message.mentions.map((mention) => mention.displayName).filter(Boolean),
                         type: message.rawType,
                         textPreview: redactPreview(message.text),
                     });

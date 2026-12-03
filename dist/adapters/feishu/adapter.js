@@ -279,6 +279,10 @@ export class FeishuAdapter {
     async start(handlers) {
         this.handlers = handlers;
         await this.resolveBotOpenId();
+        this.logger.info("bot identity resolved", {
+            hasOpenId: Boolean(this.botOpenId),
+            botName: this.botName ?? null,
+        });
     }
     async stop() {
         this.handlers = undefined;
