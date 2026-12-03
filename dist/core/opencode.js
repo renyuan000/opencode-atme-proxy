@@ -1,6 +1,17 @@
 import { createOpencodeClient } from "@opencode-ai/sdk/v2/client";
 import { createLogger } from "./logger.js";
 import { toErrorMessage } from "./util.js";
+function providerError(data) {
+    const error = data
+        ?.info?.error;
+    if (!error)
+        return undefined;
+    const message = (typeof error.data?.message === "string" && error.data.message) ||
+        (typeof error.message === "string" && error.message) ||
+        (typeof error.data?.responseBody === "string" && error.data.responseBody) ||
+        "OpenCode provider error";
+    return new Error(`OpenCode provider error: ${message}`);
+}
 export class HttpOpenCodeBridge {
     options;
     logger;
@@ -84,6 +95,9 @@ export class HttpOpenCodeBridge {
         if (result.error || !result.data) {
             throw new Error(`prompt failed: ${formatError(result.error)}`);
         }
+        const provider = providerError(result.data);
+        if (provider)
+            throw provider;
         const parts = result.data.parts ?? [];
         const text = parts
             .filter((part) => part.type === "text")
@@ -115,6 +129,9 @@ export class HttpOpenCodeBridge {
         if (result.error || !result.data) {
             throw new Error(`prompt failed: ${formatError(result.error)}`);
         }
+        const provider = providerError(result.data);
+        if (provider)
+            throw provider;
         const text = (result.data.parts ?? [])
             .filter((part) => part.type === "text")
             .map((part) => part.text)
@@ -257,6 +274,9 @@ export class InjectedOpenCodeBridge {
         if (result.error || !result.data) {
             throw new Error(`prompt failed: ${formatError(result.error)}`);
         }
+        const provider = providerError(result.data);
+        if (provider)
+            throw provider;
         const text = (result.data.parts ?? [])
             .filter((part) => part.type === "text")
             .map((part) => part.text)
@@ -286,6 +306,9 @@ export class InjectedOpenCodeBridge {
         if (result.error || !result.data) {
             throw new Error(`prompt failed: ${formatError(result.error)}`);
         }
+        const provider = providerError(result.data);
+        if (provider)
+            throw provider;
         const text = (result.data.parts ?? [])
             .filter((part) => part.type === "text")
             .map((part) => part.text)
