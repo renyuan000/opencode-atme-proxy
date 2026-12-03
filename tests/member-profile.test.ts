@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -48,6 +48,40 @@ test("stores one bounded profile per member and renames on display-name change",
     assert.match(files[0] ?? "", /^杨老师__ou_1\.json$/);
     assert.equal(store.get("ou_1")?.names.includes("杨丰印"), true);
     assert.equal(store.get("ou_1")?.names.includes("杨老师"), true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("keeps only the newest profile file for the same member", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-member-profile-dedupe-"));
+  try {
+    const base = {
+      version: 1,
+      platform: "feishu",
+      chatId: "chat",
+      userId: "ou_1",
+      names: ["旧名"],
+      summary: "旧",
+      profile: "旧",
+      description: "旧",
+      roleHint: "",
+      tags: [],
+      confidence: 0.5,
+      evidence: [],
+    };
+    await writeFile(
+      join(dir, "旧名__ou_1.json"),
+      JSON.stringify({ ...base, updatedAt: 1 }),
+    );
+    await writeFile(
+      join(dir, "新名__ou_1.json"),
+      JSON.stringify({ ...base, names: ["新名"], summary: "新", updatedAt: 2 }),
+    );
+    const store = new MemberProfileStore(dir, "feishu", "chat", logger as never);
+    await store.load();
+    assert.deepEqual(await readdir(dir), ["新名__ou_1.json"]);
+    assert.equal(store.get("ou_1")?.summary, "新");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

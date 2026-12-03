@@ -235,6 +235,7 @@ export class ProxyRuntime {
     groupLocks = new Map();
     groupSessionTurns = new Map();
     memberProfileMessageAt = new Map();
+    memberProfileRefreshing = new Set();
     groupSummaryFailureUntil = new Map();
     blockedDirectAlerts = new Map();
     messageControllers = new Map();
@@ -1046,7 +1047,8 @@ export class ProxyRuntime {
                         "不要写寒暄、一次性状态、无判断价值的细节；没有实质信息就返回空 members。",
                         "summary 是极短摘要；profile 是核心画像；description 是边界和例外，最多 500 字。",
                         "不确定角色时用 roleHint 描述，不要硬贴职位；不要凭关键词判定。",
-                        '输出严格 JSON：{"members":[{"userId":"...","name":"...","summary":"...","profile":"...","description":"...","roleHint":"...","tags":[],"confidence":0.0}]}',
+                        "name 只能使用 activeMembers 中已有的 name；没有就留空，不得从 @ 提及或其他消息推断姓名。",
+                        '输出严格 JSON：{"members":[{"userId":"...","name":"","summary":"...","profile":"...","description":"...","roleHint":"...","tags":[],"confidence":0.0}]}',
                     ].join("\n"),
                 },
                 {
@@ -1087,7 +1089,7 @@ export class ProxyRuntime {
                     continue;
                 await store.update({
                     userId: member.userId,
-                    ...(member.name ? { name: member.name } : {}),
+                    ...(activity.name && activity.name !== member.userId ? { name: activity.name } : {}),
                     ...(member.summary ? { summary: member.summary } : {}),
                     ...(member.profile ? { profile: member.profile } : {}),
                     ...(member.description ? { description: member.description } : {}),
@@ -4177,6 +4179,8 @@ export class ProxyRuntime {
         return this.scanService.handlePolledBatch(messages);
     }
     maybeRefreshMemberProfiles(chatId) {
+        if (this.memberProfileRefreshing.has(chatId))
+            return;
         const messages = this.chatContext.recent(`feishu:${chatId}`, 80);
         if (messages.length === 0)
             return;
@@ -4192,11 +4196,16 @@ export class ProxyRuntime {
             return;
         }
         this.memberProfileMessageAt.set(chatId, latestAt);
-        void this.refreshMemberProfiles(chatId).catch((error) => {
+        this.memberProfileRefreshing.add(chatId);
+        void this.refreshMemberProfiles(chatId)
+            .catch((error) => {
             this.logger.warn("member profile refresh failed", {
                 chatId,
                 error: toErrorMessage(error),
             });
+        })
+            .finally(() => {
+            this.memberProfileRefreshing.delete(chatId);
         });
     }
     backfillMessageArchives() {

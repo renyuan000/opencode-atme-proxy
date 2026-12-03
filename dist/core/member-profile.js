@@ -69,8 +69,23 @@ export class MemberProfileStore {
                 });
                 if (!profile)
                     continue;
-                this.profiles.set(profile.userId, profile);
-                this.paths.set(profile.userId, path);
+                const existing = this.profiles.get(profile.userId);
+                if (!existing) {
+                    this.profiles.set(profile.userId, profile);
+                    this.paths.set(profile.userId, path);
+                    continue;
+                }
+                const existingPath = this.paths.get(profile.userId);
+                const incomingWins = profile.updatedAt >= existing.updatedAt;
+                const keep = incomingWins ? profile : existing;
+                const keepPath = incomingWins ? path : existingPath;
+                const discardPath = incomingWins ? existingPath : path;
+                if (discardPath && discardPath !== keepPath) {
+                    await unlink(discardPath).catch(() => undefined);
+                }
+                this.profiles.set(profile.userId, keep);
+                if (keepPath)
+                    this.paths.set(profile.userId, keepPath);
             }
             catch (error) {
                 this.logger.warn("failed to load member profile", { path, error: toErrorMessage(error) });
@@ -120,6 +135,12 @@ export class MemberProfileStore {
         await writeJsonAtomic(path, next);
         if (previousPath && previousPath !== path) {
             await unlink(previousPath).catch(() => undefined);
+        }
+        const suffix = `__${safe(next.userId, 64)}.json`;
+        for (const file of await readdir(this.dir).catch(() => [])) {
+            if (file !== filename && file.endsWith(suffix)) {
+                await unlink(join(this.dir, file)).catch(() => undefined);
+            }
         }
         this.profiles.set(next.userId, next);
         this.paths.set(next.userId, path);
