@@ -1039,7 +1039,12 @@ export class ProxyRuntime {
             value.name = this.memberDisplayNames.get(userId);
             if (value.name)
                 continue;
-            const resolved = await this.options.platform.fetchUserName?.(userId).catch(() => undefined);
+            const sampleId = value.evidence.at(-1);
+            const fetched = sampleId
+                ? await this.options.platform.fetchMessage?.(sampleId).catch(() => undefined)
+                : undefined;
+            const resolved = fetched?.sender.displayName ??
+                (await this.options.platform.fetchUserName?.(userId).catch(() => undefined));
             if (resolved) {
                 value.name = resolved;
                 this.memberDisplayNames.set(userId, resolved);
