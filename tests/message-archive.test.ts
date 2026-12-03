@@ -110,6 +110,22 @@ test("stores quote snapshots, cross-chat source and outbound replies", async () 
   }
 });
 
+test("prunes old messages while keeping referenced ids", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-message-archive-prune-"));
+  try {
+    const archive = new MessageArchive(join(dir, "messages.db"), logger as never);
+    archive.append(message("m1", "old", 100));
+    archive.append(message("m2", "keep", 200));
+    const removed = archive.prune("chat", 300, new Set(["m2"]));
+    assert.deepEqual(removed, ["m1"]);
+    assert.equal(archive.find("chat", ["m1"]).length, 0);
+    assert.equal(archive.find("chat", ["m2"]).length, 1);
+    archive.close();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("archiving is idempotent by chat and message id", async () => {
   const dir = await mkdtemp(join(tmpdir(), "atme-message-archive-idem-"));
   try {

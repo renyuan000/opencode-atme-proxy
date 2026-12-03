@@ -206,6 +206,23 @@ export class MessageArchive {
         }
         return result.reverse();
     }
+    prune(chatId, before, keep = new Set()) {
+        const rows = this.db
+            .prepare("SELECT message_id FROM messages WHERE chat_id = ? AND at < ?")
+            .all(chatId, before);
+        const removable = rows
+            .map((row) => row.message_id)
+            .filter((messageId) => !keep.has(messageId));
+        if (removable.length === 0)
+            return [];
+        const remove = this.db.prepare("DELETE FROM messages WHERE chat_id = ? AND message_id = ?");
+        const transaction = this.db.transaction((ids) => {
+            for (const id of ids)
+                remove.run(chatId, id);
+        });
+        transaction(removable);
+        return removable;
+    }
     markRecalled(chatId, messageId) {
         this.db
             .prepare(`UPDATE messages

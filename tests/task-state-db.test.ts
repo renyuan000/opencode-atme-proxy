@@ -156,6 +156,24 @@ test("moves task links when a session is replaced", async () => {
   }
 });
 
+test("marks pruned message index rows", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-message-purge-"));
+  try {
+    const db = new TaskStateDb(join(dir, "cache", "state.db"), "chat");
+    db.indexMessage({
+      messageId: "om_1",
+      at: 100,
+      quarter: "1970-q1",
+      direction: "inbound",
+    });
+    db.markMessagesPurged(["om_1"], 200);
+    assert.equal(db.getMessageIndex("om_1")?.purgedAt, 200);
+    db.close();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("stores message index and message events", async () => {
   const dir = await mkdtemp(join(tmpdir(), "atme-message-index-"));
   try {

@@ -143,5 +143,6 @@ export declare class TaskStateDb {
         recalledAt?: number;
         purgedAt?: number;
     }): void;
+    markMessagesPurged(messageIds: string[], at?: number): void;
     close(): void;
 }

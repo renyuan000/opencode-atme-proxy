@@ -206,6 +206,14 @@ const ContextSchema = z
     mediaClusterMaxCandidates: z.number().int().min(1).max(20).optional(),
 })
     .default({});
+const MessageRetentionSchema = z
+    .object({
+    enabled: z.boolean().default(true),
+    days: z.number().int().min(30).max(3650).default(180),
+    sweepHours: z.number().int().min(1).max(168).default(24),
+    keepTaskReferenced: z.boolean().default(true),
+})
+    .default({});
 const MemorySchema = z
     .object({
     enabled: z.boolean().default(true),
@@ -404,6 +412,7 @@ export const AppConfigSchema = z.object({
     directChat: DirectChatSchema,
     context: ContextSchema,
     evidence: EvidenceSchema.optional(),
+    messageRetention: MessageRetentionSchema.optional(),
     groupSession: GroupSessionSchema.optional(),
     memory: MemorySchema,
     project: ProjectSchema,

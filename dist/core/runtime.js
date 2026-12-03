@@ -232,6 +232,7 @@ export class ProxyRuntime {
     memberProfiles;
     rollingContext;
     rollingRefreshing = new Set();
+    messageRetentionSweepAt = 0;
     messageArchives;
     dmContext;
     jobsByGroup = new Map();
@@ -1526,6 +1527,7 @@ export class ProxyRuntime {
             void this.sweepTaskArchive();
             void this.sweepTaskRuns();
             void this.sweepSessions();
+            void this.sweepMessageRetention();
             void this.chatContext.flush();
             void this.memory.flush();
         }, 60_000);
@@ -1541,6 +1543,7 @@ export class ProxyRuntime {
         void this.sweepExpiredApprovals();
         void this.sweepTaskArchive();
         void this.sweepTaskRuns();
+        void this.sweepMessageRetention();
         this.started = true;
         void this.permissionBridge.start();
         if (this.config.recovery.onStartup) {
@@ -2550,6 +2553,44 @@ export class ProxyRuntime {
             }).catch((error) => {
                 this.logger.warn("task run stall audit failed", { error: toErrorMessage(error) });
             });
+        }
+    }
+    async sweepMessageRetention() {
+        const retention = this.config.messageRetention;
+        if (!retention?.enabled)
+            return;
+        const now = Date.now();
+        if (now - this.messageRetentionSweepAt < retention.sweepHours * 3600_000)
+            return;
+        this.messageRetentionSweepAt = now;
+        const cutoff = now - retention.days * 86_400_000;
+        const tasks = await this.tasks.list();
+        for (const info of this.groupState.all()) {
+            const keep = new Set();
+            if (retention.keepTaskReferenced) {
+                for (const task of tasks) {
+                    if (task.chatId !== info.chatId)
+                        continue;
+                    for (const id of task.messageIds ?? [])
+                        keep.add(id);
+                    for (const item of task.supplements ?? [])
+                        keep.add(item.messageId);
+                    if (task.candidateMessageId)
+                        keep.add(task.candidateMessageId);
+                    if (task.approvalMessageId)
+                        keep.add(task.approvalMessageId);
+                }
+            }
+            const removed = this.messageArchives
+                .forChat(info.chatId)
+                .prune(info.chatId, cutoff, keep);
+            if (removed.length > 0) {
+                this.taskLinks.database(info.chatId).markMessagesPurged(removed, now);
+                this.logger.info("message retention pruned", {
+                    chatId: info.chatId,
+                    removed: removed.length,
+                });
+            }
         }
     }
     async sweepTaskArchive() {

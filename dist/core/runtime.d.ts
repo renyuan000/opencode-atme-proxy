@@ -80,6 +80,7 @@ export declare class ProxyRuntime {
     private readonly memberProfiles;
     private readonly rollingContext;
     private readonly rollingRefreshing;
+    private messageRetentionSweepAt;
     private readonly messageArchives;
     private readonly dmContext;
     private readonly jobsByGroup;
@@ -171,6 +172,7 @@ export declare class ProxyRuntime {
     private taskSessions;
     private restoreTask;
     private sweepTaskRuns;
+    private sweepMessageRetention;
     private sweepTaskArchive;
     private findGroupMentionedIn;
     private handleGroupLookupIntent;

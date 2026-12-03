@@ -90,6 +90,7 @@ export declare class MessageArchive {
     find(chatId: string, messageIds: string[]): ArchivedMessage[];
     thread(chatId: string, threadId: string, limit?: number): ArchivedMessage[];
     replyChain(chatId: string, messageId: string, maxDepth?: number): ArchivedMessage[];
+    prune(chatId: string, before: number, keep?: Set<string>): string[];
     markRecalled(chatId: string, messageId: string): void;
     markDeleted(chatId: string, messageId: string): void;
     close(): void;

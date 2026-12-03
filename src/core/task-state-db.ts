@@ -944,6 +944,17 @@ export class TaskStateDb {
       );
   }
 
+  markMessagesPurged(messageIds: string[], at = Date.now()): void {
+    if (messageIds.length === 0) return;
+    const update = this.db.prepare(
+      "UPDATE message_index SET purged_at = COALESCE(purged_at, ?), updated_at = ? WHERE message_id = ?",
+    );
+    const transaction = this.db.transaction((ids: string[]) => {
+      for (const id of ids) update.run(at, at, id);
+    });
+    transaction(messageIds);
+  }
+
   close(): void {
     this.db.close();
   }

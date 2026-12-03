@@ -663,6 +663,16 @@ export class TaskStateDb {
          WHERE message_id = ?`)
             .run(state.deletedAt ?? null, state.recalledAt ?? null, state.purgedAt ?? null, Date.now(), messageId);
     }
+    markMessagesPurged(messageIds, at = Date.now()) {
+        if (messageIds.length === 0)
+            return;
+        const update = this.db.prepare("UPDATE message_index SET purged_at = COALESCE(purged_at, ?), updated_at = ? WHERE message_id = ?");
+        const transaction = this.db.transaction((ids) => {
+            for (const id of ids)
+                update.run(at, at, id);
+        });
+        transaction(messageIds);
+    }
     close() {
         this.db.close();
     }

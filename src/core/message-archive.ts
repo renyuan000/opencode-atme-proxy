@@ -376,6 +376,22 @@ export class MessageArchive {
     return result.reverse();
   }
 
+  prune(chatId: string, before: number, keep: Set<string> = new Set()): string[] {
+    const rows = this.db
+      .prepare("SELECT message_id FROM messages WHERE chat_id = ? AND at < ?")
+      .all(chatId, before) as Array<{ message_id: string }>;
+    const removable = rows
+      .map((row) => row.message_id)
+      .filter((messageId) => !keep.has(messageId));
+    if (removable.length === 0) return [];
+    const remove = this.db.prepare("DELETE FROM messages WHERE chat_id = ? AND message_id = ?");
+    const transaction = this.db.transaction((ids: string[]) => {
+      for (const id of ids) remove.run(chatId, id);
+    });
+    transaction(removable);
+    return removable;
+  }
+
   markRecalled(chatId: string, messageId: string): void {
     this.db
       .prepare(

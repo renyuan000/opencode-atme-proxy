@@ -922,6 +922,22 @@ export declare const AppConfigSchema: z.ZodObject<{
         retentionDays?: number | undefined;
         maxChars?: number | undefined;
     }>>>;
+    messageRetention: z.ZodOptional<z.ZodDefault<z.ZodObject<{
+        enabled: z.ZodDefault<z.ZodBoolean>;
+        days: z.ZodDefault<z.ZodNumber>;
+        sweepHours: z.ZodDefault<z.ZodNumber>;
+        keepTaskReferenced: z.ZodDefault<z.ZodBoolean>;
+    }, "strip", z.ZodTypeAny, {
+        enabled: boolean;
+        days: number;
+        sweepHours: number;
+        keepTaskReferenced: boolean;
+    }, {
+        enabled?: boolean | undefined;
+        days?: number | undefined;
+        sweepHours?: number | undefined;
+        keepTaskReferenced?: boolean | undefined;
+    }>>>;
     groupSession: z.ZodOptional<z.ZodDefault<z.ZodObject<{
         enabled: z.ZodDefault<z.ZodBoolean>;
         summaryEveryMessages: z.ZodDefault<z.ZodNumber>;
@@ -1547,6 +1563,12 @@ export declare const AppConfigSchema: z.ZodObject<{
         retentionDays: number;
         maxChars: number;
     } | undefined;
+    messageRetention?: {
+        enabled: boolean;
+        days: number;
+        sweepHours: number;
+        keepTaskReferenced: boolean;
+    } | undefined;
     groupSession?: {
         enabled: boolean;
         timeoutMs: number;
@@ -1781,6 +1803,12 @@ export declare const AppConfigSchema: z.ZodObject<{
         enabled?: boolean | undefined;
         retentionDays?: number | undefined;
         maxChars?: number | undefined;
+    } | undefined;
+    messageRetention?: {
+        enabled?: boolean | undefined;
+        days?: number | undefined;
+        sweepHours?: number | undefined;
+        keepTaskReferenced?: boolean | undefined;
     } | undefined;
     groupSession?: {
         enabled?: boolean | undefined;

@@ -733,3 +733,23 @@ P0-5  清理、VACUUM、跨季度补链
 ## 17. 关联文档
 
 - 上下文分层、滑动摘要、画像和 token 预算：`docs/CONTEXT-ASSEMBLY-DESIGN.md`
+
+### 2026-12-03 retention 初版
+
+- 新增 `messageRetention` 配置：
+  - `enabled`
+  - `days` 默认 180
+  - `sweepHours` 默认 24
+  - `keepTaskReferenced`
+- 新增 `MessageArchive.prune`
+- 新增 `TaskStateDb.markMessagesPurged`
+- 定时清理按聊天执行
+- 默认保留任务、补充、候选/审批消息
+- 测试 244/244
+
+仍需：
+
+- 跨聊天引用快照同步失效
+- 季度 DB 拆分
+- `VACUUM` / WAL checkpoint
+- 清理后的来源上下文提示
