@@ -199,7 +199,7 @@ export class ScopedMemberProfiles {
 
   async load(): Promise<void> {
     for (const info of this.layout.all()) {
-      await this.forChat(`feishu:${info.chatId}`).load();
+      await this.forChat(info.chatId).load();
     }
   }
 

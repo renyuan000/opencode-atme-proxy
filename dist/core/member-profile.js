@@ -157,7 +157,7 @@ export class ScopedMemberProfiles {
     }
     async load() {
         for (const info of this.layout.all()) {
-            await this.forChat(`feishu:${info.chatId}`).load();
+            await this.forChat(info.chatId).load();
         }
     }
     forChat(chatId) {
