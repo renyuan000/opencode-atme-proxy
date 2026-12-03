@@ -8,5 +8,6 @@ test("bot addons include bot capability, scopes, events and card callback", () =
   assert.ok(ATME_ADDONS.scopes.tenant.includes("im:message.group_at_msg:readonly"));
   assert.ok(ATME_ADDONS.scopes.tenant.includes("im:message.group_msg"));
   assert.ok(ATME_ADDONS.events.items.tenant.includes("im.message.receive_v1"));
+  assert.ok(ATME_ADDONS.events.items.tenant.includes("im.message.recalled_v1"));
   assert.ok(ATME_ADDONS.callbacks.items.includes("card.action.trigger"));
 });

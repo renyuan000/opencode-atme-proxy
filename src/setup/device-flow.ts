@@ -35,6 +35,7 @@ export const ATME_ADDONS = {
     items: {
       tenant: [
         "im.message.receive_v1",
+        "im.message.recalled_v1",
         "im.chat.member.bot.added_v1",
         "im.chat.member.bot.deleted_v1",
         "im.chat.updated_v1",

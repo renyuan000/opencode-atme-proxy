@@ -156,24 +156,6 @@ export class FeishuEventSource {
       },
       "im.chat.access_event.bot_p2p_chat_entered_v1": async () => ({ ok: true }),
       "im.message.message_read_v1": async () => ({ ok: true }),
-      "im.message.deleted_v1": async (data: any) => {
-        if (!this.handlers?.onMessageDeleted) return { ok: true };
-        const event = data?.event ?? data;
-        const messageId = event?.message_id ?? data?.message_id;
-        if (!messageId) return { ok: true };
-        await this.handlers.onMessageDeleted({
-          platform: "feishu",
-          messageId,
-          ...(event?.chat_id ? { chatId: event.chat_id } : {}),
-          at: Number(event?.recall_time ?? event?.action_time ?? data?.header?.create_time ?? Date.now()),
-        }).catch((error) =>
-          this.logger.warn("message delete handler failed", {
-            messageId,
-            error: toErrorMessage(error),
-          }),
-        );
-        return { ok: true };
-      },
       "im.message.recalled_v1": async (data: any) => {
         if (!this.handlers?.onMessageRecalled) return { ok: true };
         const event = data?.event ?? data;
