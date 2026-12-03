@@ -1898,10 +1898,10 @@ export class ProxyRuntime {
       textPreview: redactPreview(message.text),
     });
     if (message.chat.kind === "group") {
-      this.archiveGroupMessage(message);
+      await this.archiveGroupMessage(message);
       this.maybeRefreshMemberProfiles(message.chat.id);
     } else {
-      this.archiveGroupMessage(message);
+      await this.archiveGroupMessage(message);
     }
     if (message.chat.kind === "direct") {
       if (await this.claimOwner(message)) {
@@ -4668,16 +4668,16 @@ export class ProxyRuntime {
     return this.meMentionFlow.handle(message, signal);
   }
 
-  private handlePolledBatch(messages: IncomingMessage[]): Promise<void> {
+  private async handlePolledBatch(messages: IncomingMessage[]): Promise<void> {
     const chats = new Set<string>();
     for (const message of messages) {
       if (message.chat.kind === "group") {
-        this.archiveGroupMessage(message);
+        await this.archiveGroupMessage(message);
         chats.add(message.chat.id);
       }
     }
     for (const chatId of chats) this.maybeRefreshMemberProfiles(chatId);
-    return this.scanService.handlePolledBatch(messages);
+    await this.scanService.handlePolledBatch(messages);
   }
 
   private maybeRefreshMemberProfiles(chatId: string): void {
@@ -4717,7 +4717,7 @@ export class ProxyRuntime {
     }
   }
 
-  private archiveGroupMessage(message: IncomingMessage): void {
+  private async archiveGroupMessage(message: IncomingMessage): Promise<void> {
     const ownerId = this.ownerOpenId();
     const botId = this.config.platforms.feishu.botOpenId;
     const addressedTo = message.mentions
@@ -4744,12 +4744,14 @@ export class ProxyRuntime {
         : {}),
     });
     if (parent) return;
-    void this.attachArchivedQuote(message).catch((error) => {
+    try {
+      await this.attachArchivedQuote(message);
+    } catch (error) {
       this.logger.warn("failed to attach archived quote", {
         messageId: message.messageId,
         error: toErrorMessage(error),
       });
-    });
+    }
   }
 
   private async attachArchivedQuote(message: IncomingMessage): Promise<void> {

@@ -1573,11 +1573,11 @@ export class ProxyRuntime {
             textPreview: redactPreview(message.text),
         });
         if (message.chat.kind === "group") {
-            this.archiveGroupMessage(message);
+            await this.archiveGroupMessage(message);
             this.maybeRefreshMemberProfiles(message.chat.id);
         }
         else {
-            this.archiveGroupMessage(message);
+            await this.archiveGroupMessage(message);
         }
         if (message.chat.kind === "direct") {
             if (await this.claimOwner(message)) {
@@ -4220,17 +4220,17 @@ export class ProxyRuntime {
     handleMeMention(message, signal) {
         return this.meMentionFlow.handle(message, signal);
     }
-    handlePolledBatch(messages) {
+    async handlePolledBatch(messages) {
         const chats = new Set();
         for (const message of messages) {
             if (message.chat.kind === "group") {
-                this.archiveGroupMessage(message);
+                await this.archiveGroupMessage(message);
                 chats.add(message.chat.id);
             }
         }
         for (const chatId of chats)
             this.maybeRefreshMemberProfiles(chatId);
-        return this.scanService.handlePolledBatch(messages);
+        await this.scanService.handlePolledBatch(messages);
     }
     maybeRefreshMemberProfiles(chatId) {
         if (this.memberProfileRefreshing.has(chatId))
@@ -4271,7 +4271,7 @@ export class ProxyRuntime {
             }
         }
     }
-    archiveGroupMessage(message) {
+    async archiveGroupMessage(message) {
         const ownerId = this.ownerOpenId();
         const botId = this.config.platforms.feishu.botOpenId;
         const addressedTo = message.mentions
@@ -4299,12 +4299,15 @@ export class ProxyRuntime {
         });
         if (parent)
             return;
-        void this.attachArchivedQuote(message).catch((error) => {
+        try {
+            await this.attachArchivedQuote(message);
+        }
+        catch (error) {
             this.logger.warn("failed to attach archived quote", {
                 messageId: message.messageId,
                 error: toErrorMessage(error),
             });
-        });
+        }
     }
     async attachArchivedQuote(message) {
         if (!message.replyToMessageId)
