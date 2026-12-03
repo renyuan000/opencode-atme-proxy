@@ -47,6 +47,7 @@ import { ScopedDocumentRefs } from "./document-ref-store.js";
 import { JobStore } from "./job-store.js";
 import { ScopedGroupKnowledge } from "./group-knowledge.js";
 import { ScopedMemberProfiles } from "./member-profile.js";
+import { ScopedRollingContext } from "./rolling-context.js";
 import { quarterForTimestamp, ScopedMessageArchives } from "./message-archive.js";
 import { OwnerAccessService } from "./owner-access-service.js";
 import { formatLocalTime, readJsonFile, sha256, toErrorMessage, redactPreview, truncate, truncateMiddle, writeJsonAtomic, } from "./util.js";
@@ -229,6 +230,8 @@ export class ProxyRuntime {
     documentRefs;
     groupKnowledge;
     memberProfiles;
+    rollingContext;
+    rollingRefreshing = new Set();
     messageArchives;
     dmContext;
     jobsByGroup = new Map();
@@ -342,6 +345,7 @@ export class ProxyRuntime {
         this.documentRefs = new ScopedDocumentRefs(this.groupState, this.logger.child("document-refs"));
         this.groupKnowledge = new ScopedGroupKnowledge(this.groupState, this.logger.child("group-knowledge"));
         this.memberProfiles = new ScopedMemberProfiles(this.groupState, this.logger.child("member-profiles"));
+        this.rollingContext = new ScopedRollingContext(this.groupState, this.logger.child("rolling-context"));
         this.messageArchives = new ScopedMessageArchives(this.groupState, this.logger.child("message-archives"));
         this.ownerTargets = new OwnerTargetStore(join(this.stateDir, "owner-target.json"), this.logger.child("owner-target"));
         this.ownerDmAnchor = new DmAnchorStore(join(this.stateDir, "owner-dm-anchor.json"), this.logger.child("dm-anchor"));
@@ -384,6 +388,16 @@ export class ProxyRuntime {
             archiveFor: (chatId) => this.messageArchives.forChat(chatId),
             groupProfileFor: (chatId) => this.groupKnowledge.get(chatId),
             memberProfileFor: (chatId, userId) => this.memberProfiles.forChat(chatId).get(userId),
+            rollingContextFor: (chatId) => {
+                const current = this.rollingContext.forChat(chatId).get();
+                if (!current)
+                    return undefined;
+                return [
+                    current.summary,
+                    ...(current.decisions.length > 0 ? [`决策：${current.decisions.join("；")}`] : []),
+                    ...(current.openItems.length > 0 ? [`未完成：${current.openItems.join("；")}`] : []),
+                ].join("\n");
+            },
         });
         this.dispatcher = new ConcurrentDispatcher({
             concurrency: this.config.concurrency.global,
@@ -1477,6 +1491,7 @@ export class ProxyRuntime {
         await this.memory.migrateShards();
         await this.groupContext.load();
         await this.groupKnowledge.load();
+        await this.rollingContext.load();
         await this.memberProfiles.load();
         this.backfillMessageArchives();
         for (const group of this.config.platforms.feishu.groups) {
@@ -1612,6 +1627,12 @@ export class ProxyRuntime {
         else {
             await this.archiveGroupMessage(message);
         }
+        void this.maybeRefreshRollingContext(message.chat.id).catch((error) => {
+            this.logger.warn("rolling context refresh failed", {
+                chatId: message.chat.id,
+                error: toErrorMessage(error),
+            });
+        });
         if (message.chat.kind === "direct") {
             if (await this.claimOwner(message)) {
                 await this.markProcessed(message);
@@ -4261,8 +4282,15 @@ export class ProxyRuntime {
                 chats.add(message.chat.id);
             }
         }
-        for (const chatId of chats)
+        for (const chatId of chats) {
             this.maybeRefreshMemberProfiles(chatId);
+            void this.maybeRefreshRollingContext(chatId).catch((error) => {
+                this.logger.warn("rolling context refresh failed", {
+                    chatId,
+                    error: toErrorMessage(error),
+                });
+            });
+        }
         await this.scanService.handlePolledBatch(messages);
     }
     maybeRefreshMemberProfiles(chatId) {
@@ -4294,6 +4322,73 @@ export class ProxyRuntime {
             .finally(() => {
             this.memberProfileRefreshing.delete(chatId);
         });
+    }
+    async maybeRefreshRollingContext(chatId) {
+        if (this.rollingRefreshing.has(chatId))
+            return;
+        const messages = this.messageArchives.forChat(chatId).recent(chatId, 40);
+        if (messages.length < 20)
+            return;
+        const current = this.rollingContext.forChat(chatId).get();
+        const coversTo = current?.coversTo ?? 0;
+        const fresh = messages.filter((message) => message.at > coversTo);
+        if (current && fresh.length < 20)
+            return;
+        this.rollingRefreshing.add(chatId);
+        const latest = messages.at(-1)?.at ?? 0;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(new Error("rolling context timed out")), 60_000);
+        timer.unref?.();
+        try {
+            const completion = await this.coreLlm.complete([
+                {
+                    role: "system",
+                    content: [
+                        "你是群聊上下文记录员。只维护最近一段时间的滚动摘要，不回答问题、不执行操作。",
+                        "只保留：发生了什么、结论、未完成事项、未决问题。",
+                        "不要写寒暄、重复原文、敏感凭据；不要覆盖已有事实。",
+                        "summary 不超过 500 字；decisions/open_items 各最多 8 条。",
+                        '输出严格 JSON：{"summary":"","decisions":[],"open_items":[]}',
+                    ].join("\n"),
+                },
+                {
+                    role: "user",
+                    content: JSON.stringify({
+                        existing: current ?? null,
+                        messages: messages.map((message) => ({
+                            id: message.messageId,
+                            at: message.at,
+                            sender: message.senderName ?? message.senderId,
+                            text: truncateMiddle(message.text, 300),
+                        })),
+                    }),
+                },
+            ], controller.signal);
+            const parsed = parseJsonLoose(completion.text);
+            const summary = typeof parsed?.summary === "string" ? parsed.summary.trim() : "";
+            if (!summary)
+                return;
+            await this.rollingContext.forChat(chatId).set({
+                version: 1,
+                chatId,
+                summary: truncateMiddle(summary, 500),
+                decisions: stringArray(parsed?.decisions).slice(0, 8),
+                openItems: stringArray(parsed?.open_items).slice(0, 8),
+                coversFrom: current?.coversTo ?? messages[0]?.at ?? latest,
+                coversTo: latest,
+                sourceMessageIds: messages.map((message) => message.messageId).slice(-40),
+                updatedAt: Date.now(),
+            });
+            await this.audit.append({
+                actor: { system: true },
+                action: "rolling_context_updated",
+                details: { chatId, messages: messages.length },
+            });
+        }
+        finally {
+            clearTimeout(timer);
+            this.rollingRefreshing.delete(chatId);
+        }
     }
     backfillMessageArchives() {
         for (const group of this.config.platforms.feishu.groups) {

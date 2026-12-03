@@ -78,6 +78,8 @@ export declare class ProxyRuntime {
     private readonly documentRefs;
     private readonly groupKnowledge;
     private readonly memberProfiles;
+    private readonly rollingContext;
+    private readonly rollingRefreshing;
     private readonly messageArchives;
     private readonly dmContext;
     private readonly jobsByGroup;
@@ -217,6 +219,7 @@ export declare class ProxyRuntime {
     private handleMeMention;
     private handlePolledBatch;
     private maybeRefreshMemberProfiles;
+    private maybeRefreshRollingContext;
     private backfillMessageArchives;
     private archiveGroupMessage;
     private attachArchivedQuote;

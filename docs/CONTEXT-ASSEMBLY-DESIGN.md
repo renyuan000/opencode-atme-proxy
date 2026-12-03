@@ -349,3 +349,19 @@ context 层                每轮临时组装
 - 任务分析路径尚未复用同一分层上下文
 - 摘要/画像失效、版本、来源展示未完成
 - 跨聊天隐私可见性未接入
+
+### 2026-12-03 补充
+
+- 新增 `rolling-context.json` 和 `ScopedRollingContext`
+- 每 20 条新消息触发滚动摘要
+- 摘要包含 `summary / decisions / open_items / covers_from / covers_to / source_message_ids`
+- 回复分层上下文注入滚动摘要
+- 任务分析 `analysisContext.summary` 使用滚动摘要
+- 摘要生成使用轻量 LLM，失败不影响主流程
+- 测试 241/241
+
+仍需：
+
+- token 预算尚未精确
+- 摘要过期/失效/重建未完成
+- 画像来源和可见性未接入

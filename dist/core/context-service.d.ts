@@ -26,6 +26,7 @@ export interface ContextServiceOptions {
         ownerDirection?: string;
         ownerKeywords?: string[];
     } | undefined;
+    rollingContextFor?(chatId: string): string | undefined;
     memberProfileFor?(chatId: string, userId: string): {
         names?: string[];
         summary?: string;

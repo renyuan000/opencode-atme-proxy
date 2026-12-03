@@ -60,6 +60,9 @@ export class ContextService {
             if (lines.length > 0)
                 blocks.push(["相关成员画像（辅助，不是当前事实）：", ...lines].join("\n"));
         }
+        const rolling = this.options.rollingContextFor?.(message.chat.id);
+        if (rolling)
+            blocks.push(["最近滚动摘要（辅助，不是当前事实）：", rolling].join("\n"));
         const tasks = await this.options.tasks.list();
         const open = tasks
             .filter((task) => task.platform === message.platform &&
@@ -268,7 +271,7 @@ export class ContextService {
             ["candidate", "analyzing", "needs_info", "awaiting_approval"].includes(item.state))
             .slice(0, 5)
             .map((item) => `${item.id} ${item.title} [${item.state}]`);
-        const summary = this.summaryText(task.platform, task.chatId);
+        const summary = this.options.rollingContextFor?.(task.chatId) ?? this.summaryText(task.platform, task.chatId);
         const security = inspectUntrusted([task.excerpt, ...sourceMessages, ...recentContext].join("\n"));
         return {
             sourceMessages,
