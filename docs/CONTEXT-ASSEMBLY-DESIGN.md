@@ -380,3 +380,10 @@ context 层                每轮临时组装
 - 画像来源、版本、可见性
 - 季度消息 DB 拆分
 - retention / purge / VACUUM
+
+### 2026-12-03 摘要失效
+
+- 撤回/删除消息时，检查 `rolling-context.json` 的 `source_message_ids`
+- 命中则清空摘要、决策、未完成项，等待下一次重建
+- 新增回归测试
+- 测试 242/242

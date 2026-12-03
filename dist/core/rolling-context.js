@@ -32,6 +32,20 @@ export class RollingContextStore {
         this.current = context;
         await writeJsonAtomic(this.file, { version: 1, context });
     }
+    async invalidateSource(messageId) {
+        if (!this.current?.sourceMessageIds.includes(messageId))
+            return false;
+        this.current = {
+            ...this.current,
+            summary: "",
+            decisions: [],
+            openItems: [],
+            sourceMessageIds: this.current.sourceMessageIds.filter((id) => id !== messageId),
+            updatedAt: Date.now(),
+        };
+        await writeJsonAtomic(this.file, { version: 1, context: this.current });
+        return true;
+    }
 }
 export class ScopedRollingContext {
     layout;

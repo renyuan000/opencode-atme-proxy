@@ -20,6 +20,7 @@ export declare class RollingContextStore {
     load(): Promise<void>;
     get(): RollingContext | undefined;
     set(context: RollingContext): Promise<void>;
+    invalidateSource(messageId: string): Promise<boolean>;
 }
 export declare class ScopedRollingContext {
     private readonly layout;

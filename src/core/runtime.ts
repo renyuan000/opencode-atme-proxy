@@ -1719,6 +1719,7 @@ export class ProxyRuntime {
       const archive = this.messageArchives.forChat(event.chatId);
       if (kind === "deleted") archive.markDeleted(event.chatId, event.messageId);
       else archive.markRecalled(event.chatId, event.messageId);
+      await this.rollingContext.forChat(event.chatId).invalidateSource(event.messageId);
       await this.evidence.redact(event.chatId, event.messageId);
       await this.tasks.redactMessage(event.chatId, event.messageId);
     }
