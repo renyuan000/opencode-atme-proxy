@@ -34,6 +34,13 @@ export interface ContextServiceOptions {
       }
     | undefined;
   rollingContextFor?(chatId: string): string | undefined;
+  instructionSearch?(text: string): Array<{
+    project: string;
+    kind: string;
+    path: string;
+    name: string;
+    description: string;
+  }>;
   memberProfileFor?(chatId: string, userId: string):
     | {
         names?: string[];
@@ -152,6 +159,18 @@ export class ContextService {
     return { groups, projects: [...new Set(projects)] };
   }
 
+  instructionBlock(text: string): string {
+    const hits = this.options.instructionSearch?.(text) ?? [];
+    if (hits.length === 0) return "";
+    return [
+      "可用项目规范/技能索引（辅助，按相关性选取）：",
+      ...hits.map(
+        (hit) =>
+          `- [${hit.kind}] ${hit.project} / ${hit.name}：${hit.description || "(无描述)"}（${hit.path}）`,
+      ),
+    ].join("\n");
+  }
+
   async layeredContext(message: IncomingMessage): Promise<string> {
     if (!this.options.config.context.enabled) return "";
     const blocks: string[] = [];
@@ -167,6 +186,8 @@ export class ContextService {
         blocks.push(["可用产品群：", ...groups].join("\n"));
       }
     }
+    const instructions = this.instructionBlock(message.text);
+    if (instructions) blocks.push(instructions);
     const group = this.options.groupProfileFor?.(message.chat.id);
     if (group) {
       const backbone = [
@@ -223,6 +244,8 @@ export class ContextService {
 
   async layeredTaskContext(task: TaskRecord): Promise<string> {
     const blocks: string[] = [];
+    const instructions = this.instructionBlock(`${task.title} ${task.excerpt}`);
+    if (instructions) blocks.push(instructions);
     const group = this.options.groupProfileFor?.(task.chatId);
     if (group) {
       const lines = [

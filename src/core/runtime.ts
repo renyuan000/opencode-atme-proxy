@@ -100,6 +100,7 @@ import { JobStore } from "./job-store.js";
 import { ScopedGroupKnowledge, type GroupKnowledge } from "./group-knowledge.js";
 import { ScopedMemberProfiles } from "./member-profile.js";
 import { ScopedRollingContext } from "./rolling-context.js";
+import { ProjectInstructionIndex } from "./project-instruction-index.js";
 import { ScopedMessageArchives } from "./message-archive.js";
 import { OwnerAccessService } from "./owner-access-service.js";
 import type { TaskTombstoneRecord } from "./task-state-db.js";
@@ -345,6 +346,7 @@ export class ProxyRuntime {
   private readonly rollingContext: ScopedRollingContext;
   private readonly rollingRefreshing = new Set<string>();
   private globalProjectsCache?: Array<{ name: string; path: string; worktree: string }>;
+  private readonly instructionIndex: ProjectInstructionIndex;
   private messageRetentionSweepAt = 0;
   private readonly messageArchives: ScopedMessageArchives;
   private readonly dmContext: ScopedDmContext;
@@ -533,6 +535,7 @@ export class ProxyRuntime {
       this.groupState,
       this.logger.child("rolling-context"),
     );
+    this.instructionIndex = new ProjectInstructionIndex(this.logger.child("instruction-index"));
     this.messageArchives = new ScopedMessageArchives(
       this.groupState,
       this.logger.child("message-archives"),
@@ -587,6 +590,7 @@ export class ProxyRuntime {
       archiveFor: (chatId) => this.messageArchives.forChat(chatId),
       groupProfileFor: (chatId) => this.groupKnowledge.get(chatId),
       memberProfileFor: (chatId, userId) => this.memberProfiles.forChat(chatId).get(userId),
+      instructionSearch: (text) => this.instructionIndex.search(text),
       rollingContextFor: (chatId) => {
         const current = this.rollingContext.forChat(chatId).get();
         if (!current) return undefined;
@@ -1823,6 +1827,9 @@ export class ProxyRuntime {
       onReconnected: () => this.onReconnected(),
     });
     await this.syncGroups();
+    void this.refreshInstructionIndex().catch((error) => {
+      this.logger.warn("instruction index refresh failed", { error: toErrorMessage(error) });
+    });
     await this.recoverPendingJobs();
     this.poller.start();
     this.sweepTimer = setInterval(() => {
@@ -6084,6 +6091,12 @@ export class ProxyRuntime {
         error: toErrorMessage(error),
       });
     }
+  }
+
+  private async refreshInstructionIndex(): Promise<void> {
+    const projects = new Set<string>(configuredProjectPaths(this.config));
+    for (const project of await this.listOpenCodeProjects()) projects.add(project.worktree);
+    await this.instructionIndex.refresh([...projects]);
   }
 
   private async listOpenCodeProjects(): Promise<Array<{ name: string; path: string; worktree: string }>> {

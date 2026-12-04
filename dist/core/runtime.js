@@ -48,6 +48,7 @@ import { JobStore } from "./job-store.js";
 import { ScopedGroupKnowledge } from "./group-knowledge.js";
 import { ScopedMemberProfiles } from "./member-profile.js";
 import { ScopedRollingContext } from "./rolling-context.js";
+import { ProjectInstructionIndex } from "./project-instruction-index.js";
 import { ScopedMessageArchives } from "./message-archive.js";
 import { OwnerAccessService } from "./owner-access-service.js";
 import { formatLocalTime, readJsonFile, sha256, toErrorMessage, redactPreview, truncate, truncateMiddle, writeJsonAtomic, } from "./util.js";
@@ -233,6 +234,7 @@ export class ProxyRuntime {
     rollingContext;
     rollingRefreshing = new Set();
     globalProjectsCache;
+    instructionIndex;
     messageRetentionSweepAt = 0;
     messageArchives;
     dmContext;
@@ -348,6 +350,7 @@ export class ProxyRuntime {
         this.groupKnowledge = new ScopedGroupKnowledge(this.groupState, this.logger.child("group-knowledge"));
         this.memberProfiles = new ScopedMemberProfiles(this.groupState, this.logger.child("member-profiles"));
         this.rollingContext = new ScopedRollingContext(this.groupState, this.logger.child("rolling-context"));
+        this.instructionIndex = new ProjectInstructionIndex(this.logger.child("instruction-index"));
         this.messageArchives = new ScopedMessageArchives(this.groupState, this.logger.child("message-archives"));
         this.ownerTargets = new OwnerTargetStore(join(this.stateDir, "owner-target.json"), this.logger.child("owner-target"));
         this.ownerDmAnchor = new DmAnchorStore(join(this.stateDir, "owner-dm-anchor.json"), this.logger.child("dm-anchor"));
@@ -390,6 +393,7 @@ export class ProxyRuntime {
             archiveFor: (chatId) => this.messageArchives.forChat(chatId),
             groupProfileFor: (chatId) => this.groupKnowledge.get(chatId),
             memberProfileFor: (chatId, userId) => this.memberProfiles.forChat(chatId).get(userId),
+            instructionSearch: (text) => this.instructionIndex.search(text),
             rollingContextFor: (chatId) => {
                 const current = this.rollingContext.forChat(chatId).get();
                 if (!current)
@@ -1507,6 +1511,9 @@ export class ProxyRuntime {
             onReconnected: () => this.onReconnected(),
         });
         await this.syncGroups();
+        void this.refreshInstructionIndex().catch((error) => {
+            this.logger.warn("instruction index refresh failed", { error: toErrorMessage(error) });
+        });
         await this.recoverPendingJobs();
         this.poller.start();
         this.sweepTimer = setInterval(() => {
@@ -5557,6 +5564,12 @@ export class ProxyRuntime {
                 error: toErrorMessage(error),
             });
         }
+    }
+    async refreshInstructionIndex() {
+        const projects = new Set(configuredProjectPaths(this.config));
+        for (const project of await this.listOpenCodeProjects())
+            projects.add(project.worktree);
+        await this.instructionIndex.refresh([...projects]);
     }
     async listOpenCodeProjects() {
         if (this.globalProjectsCache)

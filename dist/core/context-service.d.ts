@@ -30,6 +30,13 @@ export interface ContextServiceOptions {
         ownerKeywords?: string[];
     } | undefined;
     rollingContextFor?(chatId: string): string | undefined;
+    instructionSearch?(text: string): Array<{
+        project: string;
+        kind: string;
+        path: string;
+        name: string;
+        description: string;
+    }>;
     memberProfileFor?(chatId: string, userId: string): {
         names?: string[];
         summary?: string;
@@ -65,6 +72,7 @@ export declare class ContextService {
     memoryBlock(platform: string, chatId: string | undefined, text: string): string;
     summaryText(_platform: string, _chatId: string): string;
     sourceCandidates(text: string, currentChatId?: string): SourceCandidates;
+    instructionBlock(text: string): string;
     layeredContext(message: IncomingMessage): Promise<string>;
     layeredTaskContext(task: TaskRecord): Promise<string>;
     archivedQuote(message: IncomingMessage): Promise<string[]>;

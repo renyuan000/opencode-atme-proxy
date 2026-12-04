@@ -81,6 +81,7 @@ export declare class ProxyRuntime {
     private readonly rollingContext;
     private readonly rollingRefreshing;
     private globalProjectsCache?;
+    private readonly instructionIndex;
     private messageRetentionSweepAt;
     private readonly messageArchives;
     private readonly dmContext;
@@ -254,6 +255,7 @@ export declare class ProxyRuntime {
     private updateGroupSummary;
     private doUpdateGroupSummary;
     private maybeCompactGroupSession;
+    private refreshInstructionIndex;
     private listOpenCodeProjects;
     private isDirectChat;
     private resolveDmWorkspace;

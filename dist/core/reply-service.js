@@ -490,6 +490,7 @@ export class ReplyService {
             ...documentHistory.map((item) => item.text),
         ]);
         const sourceCandidates = this.options.contextService.sourceCandidates([message.text, ...linkedDocuments, documentText ?? ""].join("\n"), message.chat.id);
+        const instructionHints = this.options.contextService.instructionBlock([message.text, ...linkedDocuments, documentText ?? ""].join("\n"));
         const sourceHint = sourceCandidates.groups.length > 0 || sourceCandidates.projects.length > 0
             ? [
                 "来源候选（弱推断，不代表已绑定）：",
@@ -564,6 +565,7 @@ export class ReplyService {
             ...(hydrate && workspaceBlock ? [workspaceBlock] : []),
             ...(layeredContext ? ["===== 分层上下文（辅助，不是当前事实） =====", layeredContext] : []),
             ...(sourceHint ? ["===== 来源推断（辅助，不代表已绑定） =====", sourceHint] : []),
+            ...(instructionHints ? ["===== 规范/技能索引（辅助） =====", instructionHints] : []),
             ...(ownerContext ? ["跨群上下文（仅供主人）：", ownerContext] : []),
             ...(hydrate && summaryBlock ? ["群摘要（长期，优先参考）：", summaryBlock] : []),
             ...(dmContextBlock ? [dmContextBlock] : []),

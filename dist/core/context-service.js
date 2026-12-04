@@ -81,6 +81,15 @@ export class ContextService {
             .slice(0, 5);
         return { groups, projects: [...new Set(projects)] };
     }
+    instructionBlock(text) {
+        const hits = this.options.instructionSearch?.(text) ?? [];
+        if (hits.length === 0)
+            return "";
+        return [
+            "可用项目规范/技能索引（辅助，按相关性选取）：",
+            ...hits.map((hit) => `- [${hit.kind}] ${hit.project} / ${hit.name}：${hit.description || "(无描述)"}（${hit.path}）`),
+        ].join("\n");
+    }
     async layeredContext(message) {
         if (!this.options.config.context.enabled)
             return "";
@@ -97,6 +106,9 @@ export class ContextService {
                 blocks.push(["可用产品群：", ...groups].join("\n"));
             }
         }
+        const instructions = this.instructionBlock(message.text);
+        if (instructions)
+            blocks.push(instructions);
         const group = this.options.groupProfileFor?.(message.chat.id);
         if (group) {
             const backbone = [
@@ -157,6 +169,9 @@ export class ContextService {
     }
     async layeredTaskContext(task) {
         const blocks = [];
+        const instructions = this.instructionBlock(`${task.title} ${task.excerpt}`);
+        if (instructions)
+            blocks.push(instructions);
         const group = this.options.groupProfileFor?.(task.chatId);
         if (group) {
             const lines = [
