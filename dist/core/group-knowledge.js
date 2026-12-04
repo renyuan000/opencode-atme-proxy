@@ -11,6 +11,31 @@ function normalizeKnowledge(raw, info) {
         name: typeof raw.name === "string" && raw.name ? raw.name : info.name,
         product: typeof raw.product === "string" ? raw.product : "",
         summary: typeof raw.summary === "string" ? raw.summary : "",
+        initialDirection: typeof raw.initialDirection === "string" && raw.initialDirection
+            ? raw.initialDirection
+            : typeof raw.product === "string" && raw.product
+                ? raw.product
+                : typeof raw.summary === "string" && !raw.summary.startsWith("[待识别]")
+                    ? raw.summary
+                    : "",
+        currentDirection: typeof raw.currentDirection === "string" && raw.currentDirection
+            ? raw.currentDirection
+            : typeof raw.initialDirection === "string" && raw.initialDirection
+                ? raw.initialDirection
+                : typeof raw.product === "string" && raw.product
+                    ? raw.product
+                    : typeof raw.summary === "string" && !raw.summary.startsWith("[待识别]")
+                        ? raw.summary
+                        : "",
+        directionHistory: Array.isArray(raw.directionHistory)
+            ? raw.directionHistory
+                .filter((item) => Boolean(item) &&
+                typeof item === "object" &&
+                typeof item.direction === "string" &&
+                typeof item.at === "number")
+                .slice(-50)
+            : [],
+        auxiliaryDirections: stringArray(raw.auxiliaryDirections),
         features: stringArray(raw.features),
         tasks: stringArray(raw.tasks),
         dependsOn: stringArray(raw.dependsOn),

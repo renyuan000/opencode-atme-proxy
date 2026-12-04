@@ -5,6 +5,15 @@ export interface GroupKnowledge {
     name: string;
     product: string;
     summary: string;
+    initialDirection: string;
+    currentDirection: string;
+    directionHistory: Array<{
+        direction: string;
+        at: number;
+        reason?: string;
+        evidence?: string[];
+    }>;
+    auxiliaryDirections: string[];
     features: string[];
     tasks: string[];
     dependsOn: string[];

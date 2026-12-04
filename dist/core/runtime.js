@@ -1006,9 +1006,31 @@ export class ProxyRuntime {
             const ownerKeywords = (group.ownerFocus?.keywords ?? []).length > 0
                 ? [...new Set(group.ownerFocus.keywords)]
                 : (existing?.ownerKeywords ?? []);
+            const initialDirection = existing?.initialDirection ||
+                product ||
+                (summary.startsWith("[待识别]") ? "" : summary) ||
+                name;
+            let currentDirection = existing?.currentDirection || initialDirection;
+            let directionHistory = [...(existing?.directionHistory ?? [])];
+            let auxiliaryDirections = [...(existing?.auxiliaryDirections ?? [])];
+            if (explicit?.summary && explicit.summary !== currentDirection) {
+                if (currentDirection) {
+                    directionHistory.push({
+                        direction: currentDirection,
+                        at: Date.now(),
+                        reason: "owner_direction_change",
+                    });
+                    if (!auxiliaryDirections.includes(currentDirection)) {
+                        auxiliaryDirections.push(currentDirection);
+                    }
+                }
+                currentDirection = explicit.summary;
+            }
             const semanticChanged = Boolean(existing &&
                 (existing.product !== product ||
                     existing.summary !== summary ||
+                    existing.initialDirection !== initialDirection ||
+                    existing.currentDirection !== currentDirection ||
                     existing.ownerDirection !== ownerDirection ||
                     JSON.stringify(existing.ownerKeywords) !== JSON.stringify(ownerKeywords) ||
                     JSON.stringify(existing.features) !== JSON.stringify(features) ||
@@ -1020,6 +1042,10 @@ export class ProxyRuntime {
                 name,
                 product,
                 summary,
+                initialDirection,
+                currentDirection,
+                directionHistory,
+                auxiliaryDirections,
                 features,
                 tasks: [...new Set([...(existing?.tasks ?? []), ...tasks])].slice(-20),
                 dependsOn: [...new Set(dependencies)],

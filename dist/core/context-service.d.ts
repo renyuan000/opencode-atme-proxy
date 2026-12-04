@@ -22,6 +22,9 @@ export interface ContextServiceOptions {
     groupProfileFor?(chatId: string): {
         summary?: string;
         product?: string;
+        initialDirection?: string;
+        currentDirection?: string;
+        auxiliaryDirections?: string[];
         features?: string[];
         ownerDirection?: string;
         ownerKeywords?: string[];

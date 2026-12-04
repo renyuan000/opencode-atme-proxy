@@ -33,6 +33,9 @@ test("migrates legacy group knowledge and persists terms/epoch", async () => {
     await store.load();
     const loaded = store.get("chat");
     assert.equal(loaded?.summary, "旧画像");
+    assert.equal(loaded?.initialDirection, "资产测绘");
+    assert.equal(loaded?.currentDirection, "资产测绘");
+    assert.deepEqual(loaded?.directionHistory, []);
     assert.deepEqual(loaded?.terms, {});
     assert.equal(loaded?.sessionEpoch, 1);
 

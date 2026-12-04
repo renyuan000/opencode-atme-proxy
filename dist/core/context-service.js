@@ -38,6 +38,9 @@ export class ContextService {
                 ...(group.responsibility?.dependsOn ?? []),
                 profile?.product,
                 profile?.summary,
+                profile?.initialDirection,
+                profile?.currentDirection,
+                ...(profile?.auxiliaryDirections ?? []),
                 ...(profile?.features ?? []),
                 profile?.ownerDirection,
                 ...(profile?.ownerKeywords ?? []),
@@ -85,6 +88,16 @@ export class ContextService {
         const group = this.options.groupProfileFor?.(message.chat.id);
         if (group) {
             const backbone = [
+                group.initialDirection ? `初始方向：${group.initialDirection}` : "",
+                group.currentDirection ? `当前方向：${group.currentDirection}` : "",
+                group.auxiliaryDirections?.length
+                    ? `辅助方向：${group.auxiliaryDirections.slice(0, 4).join("、")}`
+                    : "",
+                group.initialDirection ? `初始方向：${group.initialDirection}` : "",
+                group.currentDirection ? `当前方向：${group.currentDirection}` : "",
+                group.auxiliaryDirections?.length
+                    ? `辅助方向：${group.auxiliaryDirections.slice(0, 4).join("、")}`
+                    : "",
                 group.product ? `产品：${group.product}` : "",
                 group.summary && !group.summary.startsWith("[待识别]") ? `职责：${group.summary}` : "",
                 group.ownerDirection ? `owner 方向：${group.ownerDirection}` : "",
@@ -135,6 +148,16 @@ export class ContextService {
         const group = this.options.groupProfileFor?.(task.chatId);
         if (group) {
             const lines = [
+                group.initialDirection ? `初始方向：${group.initialDirection}` : "",
+                group.currentDirection ? `当前方向：${group.currentDirection}` : "",
+                group.auxiliaryDirections?.length
+                    ? `辅助方向：${group.auxiliaryDirections.slice(0, 4).join("、")}`
+                    : "",
+                group.initialDirection ? `初始方向：${group.initialDirection}` : "",
+                group.currentDirection ? `当前方向：${group.currentDirection}` : "",
+                group.auxiliaryDirections?.length
+                    ? `辅助方向：${group.auxiliaryDirections.slice(0, 4).join("、")}`
+                    : "",
                 group.product ? `产品：${group.product}` : "",
                 group.summary && !group.summary.startsWith("[待识别]") ? `职责：${group.summary}` : "",
                 group.ownerDirection ? `owner 方向：${group.ownerDirection}` : "",
