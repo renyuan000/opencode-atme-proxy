@@ -51,6 +51,7 @@ import { MemberProfileService } from "./member-profile-service.js";
 import { GroupKnowledgeService } from "./group-knowledge-service.js";
 import { WorkspaceAdminService } from "./workspace-admin-service.js";
 import { OwnerTaskAdminService } from "./owner-task-admin-service.js";
+import { OwnerGroupAdminService } from "./owner-group-admin-service.js";
 import { ScopedRollingContext } from "./rolling-context.js";
 import { ProjectInstructionIndex } from "./project-instruction-index.js";
 import { ScopedMessageArchives } from "./message-archive.js";
@@ -239,6 +240,7 @@ export class ProxyRuntime {
     groupKnowledgeService;
     workspaceAdmin;
     ownerTaskAdmin;
+    ownerGroupAdmin;
     rollingContext;
     rollingRefreshing = new Set();
     globalProjectsCache;
@@ -491,7 +493,7 @@ export class ProxyRuntime {
             askOpenCode: (message, style, signal) => this.askOpenCode(message, style, signal),
             approveReply: (action, pending) => this.approveReply(action, pending),
             sendReplyManagementCard: () => this.approvalService.sendReplyManagementCard(),
-            setGroupResponsibility: (arg) => this.setGroupResponsibility(arg),
+            setGroupResponsibility: (arg) => this.ownerGroupAdmin.setGroupResponsibility(arg),
             manageWorkspace: (arg) => this.workspaceAdmin.manageWorkspace(arg),
             diagnoseProject: (arg) => this.workspaceAdmin.diagnoseProject(arg),
             listTasks: (arg) => this.ownerTaskAdmin.listTasks(arg),
@@ -504,14 +506,14 @@ export class ProxyRuntime {
             listSessions: (arg) => this.ownerTaskAdmin.listSessions(arg),
             allowPermission: (arg) => this.permissionBridge.reply(arg, "once"),
             denyPermission: (arg) => this.permissionBridge.reply(arg, "reject"),
-            setOwnerFocus: (arg, kind) => this.setOwnerFocus(arg, kind),
+            setOwnerFocus: (arg, kind) => this.ownerGroupAdmin.setOwnerFocus(arg, kind),
             analyzeTask: (arg) => this.analyzePendingTask(arg),
-            queryGroupMessages: (arg) => this.queryGroupMessages(arg),
+            queryGroupMessages: (arg) => this.ownerGroupAdmin.queryGroupMessages(arg),
             analyzeGroupMessages: (arg) => this.analyzeGroupMessages(arg),
-            queryMentions: (arg) => this.queryMentions(arg),
-            listOwnerTargets: () => this.listOwnerTargets(),
-            selectOwnerTarget: (arg) => this.selectOwnerTarget(arg),
-            getGroupKnowledge: (arg) => this.getGroupKnowledge(arg),
+            queryMentions: (arg) => this.ownerGroupAdmin.queryMentions(arg),
+            listOwnerTargets: () => this.ownerGroupAdmin.listOwnerTargets(),
+            selectOwnerTarget: (arg) => this.ownerGroupAdmin.selectOwnerTarget(arg),
+            getGroupKnowledge: (arg) => this.ownerGroupAdmin.getGroupKnowledge(arg),
             logger: this.logger.child("owner-command"),
         });
         const profile = {
@@ -548,6 +550,18 @@ export class ProxyRuntime {
             tasks: this.tasks,
             groupKnowledge: this.groupKnowledge,
             logger: this.logger.child("group-knowledge"),
+        });
+        this.ownerGroupAdmin = new OwnerGroupAdminService({
+            config: this.config,
+            ...(this.options.loaded.path ? { configPath: this.options.loaded.path } : {}),
+            platform: this.options.platform,
+            ownerTargets: this.ownerTargets,
+            groupKnowledge: this.groupKnowledge,
+            groupKnowledgeService: this.groupKnowledgeService,
+            ensureWorkspace: (chatId, name, project, workspace) => this.ensureGroupWorkspace(chatId, name, project, workspace),
+            matchGroups: (key) => this.matchGroups(key),
+            ownerOpenId: () => this.ownerOpenId(),
+            logger: this.logger.child("owner-group-admin"),
         });
         this.workspaceAdmin = new WorkspaceAdminService({
             config: this.config,
@@ -1772,96 +1786,6 @@ export class ProxyRuntime {
     chatLabel(message) {
         return this.notificationService.chatLabel(message);
     }
-    async getGroupKnowledge(arg) {
-        await this.groupKnowledgeService.refreshAll();
-        const profiles = this.groupKnowledge.list();
-        if (profiles.length === 0)
-            return "还没有群画像。";
-        const key = arg.trim();
-        const selected = key
-            ? profiles.filter((profile) => profile.chatId === key || profile.name === key || profile.product === key)
-            : profiles;
-        if (selected.length === 0)
-            return `找不到群画像：${key}`;
-        return selected
-            .map((profile) => [
-            `群：${profile.name} (${profile.chatId})`,
-            `产品：${profile.product}`,
-            `摘要：${profile.summary}`,
-            `功能：${profile.features.join("、") || "待补充"}`,
-            `我的方向：${profile.ownerDirection || "待补充"}`,
-            `我的关键词：${profile.ownerKeywords.join("、") || "待补充"}`,
-            `依赖：${profile.dependsOn.join("、") || "无"}`,
-            `排除：${profile.excludes.join("、") || "无"}`,
-            `术语：${Object.entries(profile.terms)
-                .map(([term, meaning]) => `${term}=${meaning}`)
-                .join("；") || "待补充"}`,
-            `会话代际：e${profile.sessionEpoch}`,
-            `来源：${profile.source}｜置信度：${profile.confidence}｜更新：${new Date(profile.updatedAt).toLocaleString()}`,
-        ].join("\n"))
-            .join("\n\n");
-    }
-    listOwnerTargets() {
-        const ownerId = this.ownerOpenId();
-        if (!ownerId)
-            return "owner 未绑定。";
-        const targets = this.ownerTargets.list(ownerId);
-        if (targets.length === 0)
-            return "当前没有私聊关联目标。";
-        return [
-            "当前私聊目标：",
-            ...targets.map((target, index) => `${index + 1}. ${target.chatName ?? target.chatId} chatId=${target.chatId}${target.sourceMessageId ? ` messageId=${target.sourceMessageId}` : ""}`),
-            "用 /目标 <编号|chatId|messageId> 选择。",
-        ].join("\n");
-    }
-    selectOwnerTarget(arg) {
-        const ownerId = this.ownerOpenId();
-        if (!ownerId)
-            return "owner 未绑定。";
-        const target = this.ownerTargets.select(ownerId, arg.trim());
-        if (!target)
-            return "找不到目标，用 /目标 查看列表。";
-        return `已选择目标：${target.chatName ?? target.chatId} ${target.sourceMessageId ?? ""}`.trim();
-    }
-    async setGroupResponsibility(arg) {
-        const match = arg.trim().match(/^(\S+)\s+([\s\S]+)$/);
-        if (!match)
-            return "用法：/职责 <群名|chatId> <职责说明>";
-        const key = match[1] ?? "";
-        const description = (match[2] ?? "").trim();
-        const group = this.config.platforms.feishu.groups.find((item) => item.chatId === key || item.name === key);
-        if (!group)
-            return `找不到群：${key}`;
-        group.responsibility = {
-            summary: description,
-            owns: [],
-            dependsOn: [],
-            excludes: [],
-            notes: "",
-        };
-        const path = this.options.loaded.path;
-        if (path) {
-            try {
-                const raw = await readJsonFile(path, {});
-                const groups = raw.platforms?.feishu?.groups;
-                if (Array.isArray(groups)) {
-                    const target = groups.find((item) => item?.chatId === group.chatId);
-                    if (target)
-                        target.responsibility = group.responsibility;
-                }
-                await writeJsonAtomic(path, raw);
-            }
-            catch (error) {
-                this.logger.warn("failed to persist group responsibility", {
-                    chatId: group.chatId,
-                    error: toErrorMessage(error),
-                });
-            }
-        }
-        await this.ensureGroupWorkspace(group.chatId, group.name, group.project, group.workspace);
-        await this.groupKnowledgeService.refreshAll();
-        return `已设置「${group.name ?? group.chatId}」职责：${description}`;
-    }
     async analyzePendingTask(arg) {
         const taskId = arg.trim();
         const task = await this.tasks.get(taskId);
@@ -1941,12 +1865,6 @@ export class ProxyRuntime {
             return `没有找到可分析消息。\n群：${group.name ?? "未命名群"}`;
         return `已生成群消息分析卡片。\n群：${group.name ?? "未命名群"}\n本次候选：${count} 条`;
     }
-    async queryGroupMessages(arg) {
-        return this.queryConversationMessages(arg, false);
-    }
-    async queryMentions(arg) {
-        return this.queryConversationMessages(arg, true);
-    }
     normalizeGroupQuery(value) {
         return value
             .replace(/^产品[-—]/, "")
@@ -1973,141 +1891,6 @@ export class ProxyRuntime {
             .filter((item) => item.score > 0);
         const best = Math.max(0, ...scored.map((item) => item.score));
         return scored.filter((item) => item.score === best).map((item) => item.group);
-    }
-    async queryConversationMessages(arg, mentionsOnly) {
-        if (!this.options.platform.capabilities().groupHistory) {
-            return "当前平台不支持群历史查询。";
-        }
-        const match = arg.trim().match(/^(\S+)(?:\s+([\s\S]*))?$/);
-        if (!match)
-            return mentionsOnly
-                ? "用法：/提及 <群名关键词> [数量]"
-                : "用法：/群消息 <群名关键词> [关键词] [数量]";
-        const key = match[1] ?? "";
-        let rest = (match[2] ?? "").trim();
-        let limit = 20;
-        const limitMatch = rest.match(/^(.*?)(?:\s+|^)(\d{1,3})$/);
-        if (limitMatch) {
-            limit = Math.max(1, Math.min(50, Number(limitMatch[2])));
-            rest = (limitMatch[1] ?? "").trim();
-        }
-        const candidates = this.matchGroups(key);
-        if (candidates.length === 0) {
-            if (key.startsWith("oc_")) {
-                return "请用群名关键词查询，不需要输入 chatId。";
-            }
-            return `找不到群：${key}\n可用群：\n${this.config.platforms.feishu.groups.map((group) => `- ${group.name ?? group.chatId}`).join("\n")}`;
-        }
-        if (candidates.length > 1) {
-            return [
-                `匹配到多个群，请用更完整的群名：`,
-                ...candidates.map((group) => `- ${group.name ?? "未命名群"}`),
-            ].join("\n");
-        }
-        const group = candidates[0];
-        const chatId = group.chatId;
-        const endTime = Date.now();
-        const startTime = endTime - 7 * 24 * 3600_000;
-        let result;
-        try {
-            result = await this.options.platform.listMessages({
-                chatId,
-                startTime,
-                endTime,
-                maxPages: 5,
-                maxMessages: 200,
-            });
-        }
-        catch (error) {
-            return `查询群消息失败：${toErrorMessage(error)}`;
-        }
-        const ownerId = this.ownerOpenId();
-        const botId = this.options.platform.getBotOpenId?.() ??
-            this.config.platforms.feishu.botOpenId;
-        const keyword = rest.trim();
-        const messages = result.messages
-            .filter((message) => message.senderType === "user" && message.text.trim())
-            .filter((message) => !mentionsOnly ||
-            message.mentions.some((mention) => mention.id === ownerId || mention.id === botId))
-            .filter((message) => !keyword ||
-            message.text.includes(keyword) ||
-            (message.sender.displayName ?? "").includes(keyword))
-            .slice(-limit);
-        if (messages.length === 0) {
-            return `没有找到符合条件的群消息。\n群：${group.name ?? "未命名群"}\n时间范围：最近 7 天${keyword ? `\n关键词：${keyword}` : ""}`;
-        }
-        const names = new Map();
-        for (const message of messages) {
-            if (message.sender.displayName) {
-                names.set(message.sender.id, message.sender.displayName);
-                continue;
-            }
-            if (names.has(message.sender.id))
-                continue;
-            try {
-                names.set(message.sender.id, (await this.options.platform.fetchUserName?.(message.sender.id)) ?? "成员");
-            }
-            catch {
-                names.set(message.sender.id, "成员");
-            }
-        }
-        const title = mentionsOnly ? "@提及" : "群消息";
-        return [
-            `${title}｜群：${group.name ?? "未命名群"}`,
-            `时间范围：最近 7 天${keyword ? `｜关键词：${keyword}` : ""}｜显示最近 ${messages.length} 条`,
-            `打开群聊：https://applink.feishu.cn/client/chat/open?openChatId=${encodeURIComponent(chatId)}`,
-            "",
-            ...messages.map((message) => `${formatLocalTime(message.createdAt)} ${names.get(message.sender.id) ?? "成员"}：${truncate(message.text.replace(/\s+/g, " "), 300)}`),
-        ].join("\n");
-    }
-    async setOwnerFocus(arg, kind) {
-        const match = arg.trim().match(/^(\S+)\s+([\s\S]+)$/);
-        if (!match) {
-            return kind === "direction"
-                ? "用法：/方向 <群名|chatId> <说明>"
-                : "用法：/关键词 <群名|chatId> <关键词1,关键词2>";
-        }
-        const key = match[1] ?? "";
-        const value = (match[2] ?? "").trim();
-        if (!value)
-            return kind === "direction" ? "方向不能为空。" : "关键词不能为空。";
-        const group = this.config.platforms.feishu.groups.find((item) => item.chatId === key || item.name === key);
-        if (!group)
-            return `找不到群：${key}`;
-        const existing = group.ownerFocus ?? { summary: "", keywords: [] };
-        group.ownerFocus =
-            kind === "direction"
-                ? { ...existing, summary: value }
-                : {
-                    ...existing,
-                    keywords: [...new Set(value.split(/[,，\s]+/).map((item) => item.trim()).filter(Boolean))],
-                };
-        await this.persistGroupOwnerFocus(group);
-        await this.groupKnowledgeService.refreshAll();
-        const profile = this.groupKnowledge.get(group.chatId);
-        const epoch = profile?.sessionEpoch ?? 1;
-        return `已设置「${group.name ?? group.chatId}」${kind === "direction" ? "研发方向" : "研发关键词"}：${kind === "direction" ? group.ownerFocus.summary : group.ownerFocus.keywords.join("、")}\n会话代际：e${epoch}`;
-    }
-    async persistGroupOwnerFocus(group) {
-        const path = this.options.loaded.path;
-        if (!path)
-            return;
-        try {
-            const raw = await readJsonFile(path, {});
-            const groups = raw.platforms?.feishu?.groups;
-            if (Array.isArray(groups)) {
-                const target = groups.find((item) => item?.chatId === group.chatId);
-                if (target)
-                    target.ownerFocus = group.ownerFocus;
-            }
-            await writeJsonAtomic(path, raw);
-        }
-        catch (error) {
-            this.logger.warn("failed to persist owner focus", {
-                chatId: group.chatId,
-                error: toErrorMessage(error),
-            });
-        }
     }
     async sweepTaskRuns() {
         const stallMs = 5 * 60_000;
@@ -2327,7 +2110,7 @@ export class ProxyRuntime {
             : message.text.includes("东海忠")
                 ? "东海忠"
                 : "";
-        return this.queryGroupMessages(`${group.name ?? group.chatId}${keyword ? ` ${keyword}` : ""} 50`);
+        return this.ownerGroupAdmin.queryGroupMessages(`${group.name ?? group.chatId}${keyword ? ` ${keyword}` : ""} 50`);
     }
     async handlePermissionReply(message) {
         if (message.chat.kind !== "direct" || message.sender.id !== this.ownerOpenId())

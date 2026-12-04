@@ -82,6 +82,7 @@ export declare class ProxyRuntime {
     private readonly groupKnowledgeService;
     private readonly workspaceAdmin;
     private readonly ownerTaskAdmin;
+    private readonly ownerGroupAdmin;
     private readonly rollingContext;
     private readonly rollingRefreshing;
     private globalProjectsCache?;
@@ -148,19 +149,10 @@ export declare class ProxyRuntime {
     private onChatMembership;
     private fetchChatName;
     private chatLabel;
-    private getGroupKnowledge;
-    private listOwnerTargets;
-    private selectOwnerTarget;
-    private setGroupResponsibility;
     private analyzePendingTask;
     private analyzeGroupMessages;
-    private queryGroupMessages;
-    private queryMentions;
     private normalizeGroupQuery;
     private matchGroups;
-    private queryConversationMessages;
-    private setOwnerFocus;
-    private persistGroupOwnerFocus;
     private sweepTaskRuns;
     private sweepMessageRetention;
     private sweepTaskArchive;
