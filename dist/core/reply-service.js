@@ -10,7 +10,7 @@ function isUnusableReplyDraft(text) {
     const value = text.trim();
     if (!value)
         return true;
-    return /(Manifest|Question:|cannot be read|no OCR|I can't|I cannot|But maybe|So I|Let me|I need to ask|The current repo)/i.test(value);
+    return /(Manifest|Question:|cannot be read|no OCR|I can't|I cannot|But maybe|So I|Let me|I need to ask|The current repo|不是我这边的|不是问我|不代答|不是我负责)/i.test(value);
 }
 export class ReplyService {
     options;
@@ -564,6 +564,11 @@ export class ReplyService {
             ...(message.chat.kind === "group"
                 ? [
                     "群聊防复述：如果群里已经有人回答了原问题，不要代答，也不要把别人刚说的话改写成 owner 的回复；owner 没有新增信息或新决策时不要发群。",
+                    ...(message.mentions.some((mention) => mention.id === this.options.ownerOpenId())
+                        ? [
+                            "当前消息明确 @ 了 owner；不要以“这条不是问我/不是我这边的”为由拒绝。必须基于消息、群上下文和仓库事实给出可执行答复；无法确认时只问一个关键缺失项。",
+                        ]
+                        : []),
                 ]
                 : []),
             "===== 可信系统上下文 =====",
