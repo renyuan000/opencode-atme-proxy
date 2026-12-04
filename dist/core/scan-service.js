@@ -783,17 +783,24 @@ export class ScanService {
     }
     ownerMentionActive(message) {
         const key = `${message.platform}:${message.chat.id}`;
-        const recent = this.options.chatContext.recent(key, 80, message.messageId);
-        const cutoff = message.createdAt - 30 * 60_000;
-        return recent.some((item) => {
-            if (!(item.mentionMe || item.mentionBot))
-                return false;
-            if (item.messageId === message.replyToMessageId)
+        const messages = this.options.chatContext.get(key)?.messages ?? [];
+        const byId = new Map(messages.map((item) => [item.messageId, item]));
+        let current = message.replyToMessageId;
+        let depth = 0;
+        while (current && depth < 5) {
+            const item = byId.get(current);
+            if (!item)
+                break;
+            if (item.mentionMe || item.mentionBot)
                 return true;
-            if (item.threadId && item.threadId === message.threadId)
-                return true;
-            return item.at >= cutoff;
-        });
+            current = item.replyToMessageId;
+            depth += 1;
+        }
+        if (message.threadId) {
+            return messages.some((item) => item.threadId === message.threadId &&
+                (item.mentionMe || item.mentionBot));
+        }
+        return false;
     }
     addressedContextGroups(messages) {
         const result = new Map();
