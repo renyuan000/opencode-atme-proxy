@@ -114,7 +114,7 @@ export interface UnifiedReply {
 }
 export declare class ReplyService {
     private readonly options;
-    private readonly visionCache;
+    private readonly replyContext;
     constructor(options: ReplyServiceOptions);
     private replyTarget;
     private isAnswerToOwner;
@@ -130,21 +130,8 @@ export declare class ReplyService {
         found: boolean;
     }>;
     draft(message: IncomingMessage, style: ReplyStyle, signal: AbortSignal, depth?: ReplyDepth, unified?: boolean): Promise<string>;
-    private webMode;
-    private analyzeImages;
-    private runReplyWorker;
     loadTaskMedia(task: TaskRecord): Promise<{
         attachments: PromptAttachment[];
         documents: string[];
     }>;
-    private loadMediaContext;
-    private collectMediaCandidates;
-    private loadFilesFrom;
-    private hasMeaningfulText;
-    private loadImageText;
-    private loadImageResources;
-    private loadRecentHistory;
-    private loadQuotedChain;
-    private loadRecentDocuments;
-    private loadLinkedDocuments;
 }
