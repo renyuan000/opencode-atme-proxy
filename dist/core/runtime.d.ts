@@ -78,6 +78,8 @@ export declare class ProxyRuntime {
     private readonly documentRefs;
     private readonly groupKnowledge;
     private readonly memberProfiles;
+    private readonly memberProfileService;
+    private readonly groupKnowledgeService;
     private readonly rollingContext;
     private readonly rollingRefreshing;
     private globalProjectsCache?;
@@ -88,9 +90,6 @@ export declare class ProxyRuntime {
     private readonly jobsByGroup;
     private readonly groupLocks;
     private readonly groupSessionTurns;
-    private readonly memberProfileMessageAt;
-    private readonly memberProfileRefreshing;
-    private readonly memberDisplayNames;
     private readonly groupSummaryFailureUntil;
     private readonly blockedDirectAlerts;
     private readonly messageControllers;
@@ -107,8 +106,6 @@ export declare class ProxyRuntime {
     private readonly background;
     private readonly projectCache;
     constructor(options: RuntimeOptions);
-    private refreshGroupKnowledge;
-    private refreshMemberProfiles;
     private conversationIdFor;
     private ensureGroupWorkspace;
     private jobStore;
@@ -223,7 +220,6 @@ export declare class ProxyRuntime {
     private handleGroupTaskIntent;
     private handleMeMention;
     private handlePolledBatch;
-    private maybeRefreshMemberProfiles;
     private maybeRefreshRollingContext;
     private invalidateQuoteSources;
     private backfillMessageArchives;

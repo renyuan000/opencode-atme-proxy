@@ -278,6 +278,7 @@ export class TaskService {
             ...(message.chat.name ? { chatName: message.chat.name } : {}),
             messageIds: message.messageIds ?? [message.messageId],
             ...(message.messageLink ? { messageLink: message.messageLink } : {}),
+            sourceAt: message.createdAt,
             source,
             requester: message.sender,
             title,
@@ -376,7 +377,7 @@ export class TaskService {
             const mentionMeta = mentionLabels.length > 0
                 ? ` · ${mentionLabels.map((name) => `@${name}`).join(" ")}`
                 : "";
-            const meta = `${formatLocalTime(task.createdAt)} ${sender}${mentionMeta} · task`;
+            const meta = `${formatLocalTime(task.sourceAt ?? message.createdAt)} ${sender}${mentionMeta} · task`;
             const link = {
                 label: messageLink ? "打开原消息" : "打开群聊",
                 url: messageLink ??

@@ -156,6 +156,8 @@ export interface RelevanceOptions {
     members?: Array<{
       userId: string;
       name: string;
+      groupName?: string;
+      aliases?: string[];
       summary?: string;
       profile?: string;
       roleHint?: string;
@@ -518,6 +520,8 @@ function buildPrompt(
     members?: Array<{
       userId: string;
       name: string;
+      groupName?: string;
+      aliases?: string[];
       summary?: string;
       profile?: string;
       roleHint?: string;

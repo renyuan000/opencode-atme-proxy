@@ -38,11 +38,23 @@ export interface ContextServiceOptions {
         description: string;
     }>;
     memberProfileFor?(chatId: string, userId: string): {
+        userId?: string;
+        groupName?: string;
         names?: string[];
+        aliases?: string[];
         summary?: string;
         profile?: string;
         roleHint?: string;
     } | undefined;
+    membersFor?(chatId: string): Array<{
+        userId?: string;
+        groupName?: string;
+        names?: string[];
+        aliases?: string[];
+        summary?: string;
+        profile?: string;
+        roleHint?: string;
+    }>;
 }
 export interface SourceCandidate {
     chatId: string;

@@ -100,10 +100,24 @@ export class ContextService {
                 .map((group) => {
                 const profile = this.options.groupProfileFor?.(group.chatId);
                 const direction = profile?.currentDirection || profile?.initialDirection || profile?.product;
-                return `- ${group.name ?? group.chatId}（${group.chatId}）${direction ? `：${direction}` : ""}`;
+                const members = (this.options.membersFor?.(group.chatId) ?? [])
+                    .map((member) => {
+                    const name = member.groupName ?? member.names?.at(-1);
+                    const aliases = (member.aliases ?? []).filter((alias) => alias && alias !== name);
+                    if (!name && aliases.length === 0)
+                        return "";
+                    const suffix = [
+                        ...(aliases.length > 0 ? [aliases.join("、")] : []),
+                        ...(member.userId ? [`id=${member.userId}`] : []),
+                    ];
+                    return `${name ?? "未命名"}${suffix.length > 0 ? `（${suffix.join("；")}）` : ""}`;
+                })
+                    .filter(Boolean)
+                    .slice(0, 8);
+                return `- ${group.name ?? group.chatId}（${group.chatId}）${direction ? `：${direction}` : ""}${members.length > 0 ? `；成员：${members.join("、")}` : ""}`;
             });
             if (groups.length > 0) {
-                blocks.push(["可用产品群：", ...groups].join("\n"));
+                blocks.push(["可用产品群（含成员称呼）：", ...groups].join("\n"));
             }
         }
         const instructions = this.instructionBlock(message.text);
@@ -112,11 +126,6 @@ export class ContextService {
         const group = this.options.groupProfileFor?.(message.chat.id);
         if (group) {
             const backbone = [
-                group.initialDirection ? `初始方向：${group.initialDirection}` : "",
-                group.currentDirection ? `当前方向：${group.currentDirection}` : "",
-                group.auxiliaryDirections?.length
-                    ? `辅助方向：${group.auxiliaryDirections.slice(0, 4).join("、")}`
-                    : "",
                 group.initialDirection ? `初始方向：${group.initialDirection}` : "",
                 group.currentDirection ? `当前方向：${group.currentDirection}` : "",
                 group.auxiliaryDirections?.length
@@ -144,13 +153,38 @@ export class ContextService {
         if (related.size > 0) {
             const lines = [];
             for (const [userId, profile] of related) {
-                const name = profile.names?.at(-1) ?? userId;
+                const name = profile.groupName ?? profile.names?.at(-1) ?? userId;
+                const aliases = (profile.aliases ?? []).filter((alias) => alias && alias !== name);
+                const suffix = [
+                    ...(aliases.length > 0 ? [aliases.join("、")] : []),
+                    ...(profile.userId ? [`id=${profile.userId}`] : []),
+                ];
+                const label = `${name}${suffix.length > 0 ? `（${suffix.join("；")}）` : ""}`;
                 const detail = [profile.roleHint, profile.summary, profile.profile].filter(Boolean).join("；");
-                if (detail)
-                    lines.push(`- ${name}：${detail}`);
+                if (detail || suffix.length > 0)
+                    lines.push(`- ${label}：${detail}`);
             }
             if (lines.length > 0)
                 blocks.push(["相关成员画像（辅助，不是当前事实）：", ...lines].join("\n"));
+        }
+        const memberDirectory = (this.options.membersFor?.(message.chat.id) ?? [])
+            .map((profile) => {
+            const name = profile.groupName ?? profile.names?.at(-1);
+            const aliases = (profile.aliases ?? []).filter((alias) => alias && alias !== name);
+            if (!name && aliases.length === 0)
+                return "";
+            const label = [
+                aliases.join("、"),
+                profile.userId ? `id=${profile.userId}` : "",
+            ]
+                .filter(Boolean)
+                .join("；");
+            return `- ${name ?? "未命名"}${label ? `（${label}）` : ""}`;
+        })
+            .filter(Boolean)
+            .slice(0, 12);
+        if (memberDirectory.length > 0) {
+            blocks.push(["群成员称呼（辅助，用于识别别名）：", ...memberDirectory].join("\n"));
         }
         const rolling = this.options.rollingContextFor?.(message.chat.id);
         if (rolling)
@@ -180,11 +214,6 @@ export class ContextService {
                 group.auxiliaryDirections?.length
                     ? `辅助方向：${group.auxiliaryDirections.slice(0, 4).join("、")}`
                     : "",
-                group.initialDirection ? `初始方向：${group.initialDirection}` : "",
-                group.currentDirection ? `当前方向：${group.currentDirection}` : "",
-                group.auxiliaryDirections?.length
-                    ? `辅助方向：${group.auxiliaryDirections.slice(0, 4).join("、")}`
-                    : "",
                 group.product ? `产品：${group.product}` : "",
                 group.summary && !group.summary.startsWith("[待识别]") ? `职责：${group.summary}` : "",
                 group.ownerDirection ? `owner 方向：${group.ownerDirection}` : "",
@@ -195,12 +224,40 @@ export class ContextService {
         }
         const requester = this.options.memberProfileFor?.(task.chatId, task.requester.id);
         if (requester) {
-            const name = requester.names?.at(-1) ?? task.requester.displayName ?? task.requester.id;
+            const name = requester.groupName ??
+                requester.names?.at(-1) ??
+                task.requester.displayName ??
+                task.requester.id;
+            const aliases = (requester.aliases ?? []).filter((alias) => alias && alias !== name);
+            const suffix = [
+                ...(aliases.length > 0 ? [aliases.join("、")] : []),
+                ...(requester.userId ? [`id=${requester.userId}`] : []),
+            ];
+            const label = `${name}${suffix.length > 0 ? `（${suffix.join("；")}）` : ""}`;
             const detail = [requester.roleHint, requester.summary, requester.profile].filter(Boolean).join("；");
-            if (detail)
-                blocks.push(`相关成员画像（辅助）：\n- ${name}：${detail}`);
+            if (detail || suffix.length > 0)
+                blocks.push(`相关成员画像（辅助）：\n- ${label}：${detail}`);
         }
-        return truncate(blocks.join("\n"), 1600);
+        const memberDirectory = (this.options.membersFor?.(task.chatId) ?? [])
+            .map((profile) => {
+            const name = profile.groupName ?? profile.names?.at(-1);
+            const aliases = (profile.aliases ?? []).filter((alias) => alias && alias !== name);
+            if (!name && aliases.length === 0)
+                return "";
+            const label = [
+                aliases.join("、"),
+                profile.userId ? `id=${profile.userId}` : "",
+            ]
+                .filter(Boolean)
+                .join("；");
+            return `- ${name ?? "未命名"}${label ? `（${label}）` : ""}`;
+        })
+            .filter(Boolean)
+            .slice(0, 12);
+        if (memberDirectory.length > 0) {
+            blocks.push(["群成员称呼（辅助）：", ...memberDirectory].join("\n"));
+        }
+        return truncate(blocks.join("\n"), 1800);
     }
     async archivedQuote(message) {
         if (!this.options.config.context.enabled)

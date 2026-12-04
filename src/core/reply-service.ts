@@ -26,7 +26,7 @@ import {
   detectReplyStyle,
   enforceReplyLength,
 } from "./reply-style.js";
-import { sha256, stripModelReasoning, toErrorMessage, truncate, truncateMiddle } from "./util.js";
+import { formatLocalTime, sha256, stripModelReasoning, toErrorMessage, truncate, truncateMiddle } from "./util.js";
 import type { TaskNotification } from "./task-state-db.js";
 import { inspectUntrusted, securityPromptBlock } from "./security.js";
 
@@ -317,6 +317,7 @@ export class ReplyService {
       title: style === "detailed" ? "对方要求详细回答，将给出完整信息" : "将用极简格式代答",
       summary: `【${chatLabel}】${senderLabel} 在群里提到你：${truncate(message.text, 120)}`,
       chatLabel,
+      sourceTime: formatLocalTime(message.createdAt),
       ...(message.messageLink
         ? { sourceLink: { label: "打开原消息", url: message.messageLink } }
         : {}),

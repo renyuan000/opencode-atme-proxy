@@ -10,7 +10,9 @@ export interface MemberProfile {
   platform: string;
   chatId: string;
   userId: string;
+  groupName: string;
   names: string[];
+  aliases: string[];
   summary: string;
   profile: string;
   description: string;
@@ -23,7 +25,9 @@ export interface MemberProfile {
 
 export interface MemberProfileUpdate {
   userId: string;
+  groupName?: string;
   name?: string;
+  aliases?: string[];
   summary?: string;
   profile?: string;
   description?: string;
@@ -34,7 +38,6 @@ export interface MemberProfileUpdate {
 }
 
 const UNSAFE = /[/\\:*?"<>|]/g;
-
 function safe(value: string, max = 48): string {
   return (value.replace(UNSAFE, "_").replace(/\s+/g, "_").trim() || "member").slice(0, max);
 }
@@ -50,8 +53,17 @@ function normalize(raw: Partial<MemberProfile>, fallback: { platform: string; ch
     platform: typeof raw.platform === "string" ? raw.platform : fallback.platform,
     chatId: typeof raw.chatId === "string" ? raw.chatId : fallback.chatId,
     userId: raw.userId,
+    groupName:
+      typeof raw.groupName === "string"
+        ? raw.groupName.trim().slice(0, 48)
+        : Array.isArray(raw.names) && typeof raw.names.at(-1) === "string"
+          ? raw.names.at(-1)!.trim().slice(0, 48)
+          : "",
     names: Array.isArray(raw.names)
       ? raw.names.filter((item): item is string => typeof item === "string").slice(-5)
+      : [],
+    aliases: Array.isArray(raw.aliases)
+      ? [...new Set(raw.aliases.filter((item): item is string => typeof item === "string"))].slice(-8)
       : [],
     summary: clip(raw.summary, 80),
     profile: clip(raw.profile, 200),
@@ -134,6 +146,25 @@ export class MemberProfileStore {
     return this.profiles.get(userId);
   }
 
+  async observe(
+    input: { userId: string; groupName?: string; name?: string; aliases?: string[] },
+    evidenceIds: string[] = [],
+  ): Promise<MemberProfile | undefined> {
+    const groupName = input.groupName?.trim();
+    const name = input.name?.trim();
+    const aliases = (input.aliases ?? []).map((item) => item.trim()).filter(Boolean);
+    if (!groupName && !name && aliases.length === 0) return this.profiles.get(input.userId);
+    return this.update(
+      {
+        userId: input.userId,
+        ...(groupName ? { groupName } : {}),
+        ...(name ? { name } : {}),
+        ...(aliases.length > 0 ? { aliases } : {}),
+      },
+      evidenceIds,
+    );
+  }
+
   async update(update: MemberProfileUpdate, evidenceIds: string[] = []): Promise<MemberProfile | undefined> {
     const existing = this.profiles.get(update.userId);
     const name = update.name?.trim();
@@ -142,7 +173,21 @@ export class MemberProfileStore {
       platform: this.platform,
       chatId: this.chatId,
       userId: update.userId,
-      names: [...(existing?.names ?? []), ...(name ? [name] : [])].filter((item, index, all) => all.indexOf(item) === index).slice(-5),
+      groupName: clip(update.groupName ?? name ?? existing?.groupName, 48),
+      names: [
+        ...(existing?.names ?? []),
+        ...(update.groupName ? [update.groupName.trim()] : []),
+        ...(name ? [name] : []),
+      ]
+        .filter((item) => item && item.trim().length > 0)
+        .filter((item, index, all) => all.indexOf(item) === index)
+        .slice(-5),
+      aliases: [
+        ...new Set([
+          ...(existing?.aliases ?? []),
+          ...((update.aliases ?? []).map((item) => item.trim()).filter(Boolean)),
+        ]),
+      ].slice(-8),
       summary: clip(update.summary ?? existing?.summary, 80),
       profile: clip(update.profile ?? existing?.profile, 200),
       description: clip(update.description ?? existing?.description, 500),
@@ -155,18 +200,35 @@ export class MemberProfileStore {
       evidence: [...new Set([...(existing?.evidence ?? []), ...evidenceIds, ...(update.evidence ?? [])])].slice(-20),
       updatedAt: Date.now(),
     };
-    if (!next.summary && !next.profile && !next.description) return existing;
+    if (
+      !next.summary &&
+      !next.profile &&
+      !next.description &&
+      !next.groupName &&
+      next.names.length === 0 &&
+      next.aliases.length === 0
+    ) {
+      return existing;
+    }
     const nameChanged = Boolean(name && !(existing?.names ?? []).includes(name));
+    const nextGroupName = (update.groupName ?? name)?.trim();
+    const groupNameChanged = Boolean(
+      nextGroupName && nextGroupName !== existing?.groupName,
+    );
+    const aliasChanged =
+      JSON.stringify(existing?.aliases ?? []) !== JSON.stringify(next.aliases);
     if (
       existing &&
       !nameChanged &&
+      !groupNameChanged &&
+      !aliasChanged &&
       existing.summary === next.summary &&
       existing.profile === next.profile &&
       existing.description === next.description
     ) {
       return existing;
     }
-    const filename = `${safe(next.names.at(-1) ?? name ?? next.userId)}__${safe(next.userId, 64)}.json`;
+    const filename = `${safe(next.groupName || next.names.at(-1) || name || next.userId)}__${safe(next.userId, 64)}.json`;
     const path = join(this.dir, filename);
     const previousPath = this.paths.get(next.userId);
     await mkdir(this.dir, { recursive: true });

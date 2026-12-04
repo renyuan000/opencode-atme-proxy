@@ -112,6 +112,7 @@ export interface TaskRecord {
     chatName?: string;
     messageIds: string[];
     messageLink?: string;
+    sourceAt?: number;
     approvalMessageId?: string;
     candidateMessageId?: string;
     supplements?: Array<{
@@ -317,6 +318,7 @@ export interface ApprovalView {
     title: string;
     summary: string;
     chatLabel?: string;
+    sourceTime?: string;
     sourceLink?: {
         label: string;
         url: string;

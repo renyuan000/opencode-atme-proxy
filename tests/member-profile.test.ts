@@ -111,3 +111,23 @@ test("does not rewrite an unchanged profile", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+
+test("stores aliases separately from observed names", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "atme-member-alias-"));
+  try {
+    const store = new MemberProfileStore(dir, "feishu", "chat", logger as never);
+    await store.load();
+    await store.observe({ userId: "ou_1", groupName: "杨丰印", aliases: ["杨哥", "丰哥"] }, ["m1"]);
+    await store.observe({ userId: "ou_1", aliases: ["杨哥", "丰哥"] }, ["m2"]);
+    const profile = store.get("ou_1");
+    assert.equal(profile?.groupName, "杨丰印");
+    assert.deepEqual(profile?.names, ["杨丰印"]);
+    assert.deepEqual(profile?.aliases, ["杨哥", "丰哥"]);
+    await store.observe({ userId: "ou_1", groupName: "杨老师" }, ["m3"]);
+    assert.equal(store.get("ou_1")?.groupName, "杨老师");
+    assert.deepEqual(store.get("ou_1")?.names, ["杨丰印", "杨老师"]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
