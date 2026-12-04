@@ -383,17 +383,6 @@ export class ScanService {
             await this.options.markProcessed(message);
             return;
         }
-        const addressed = this.addressedContextForRealtime(enriched);
-        if (addressed && !this.ownerMentionActive(enriched)) {
-            this.options.logger.info("skipped message in addressed context", {
-                messageId: message.messageId,
-                chatId: message.chat.id,
-                contextGroupId: addressed.groupId,
-                addressedTo: addressed.addressedTo,
-            });
-            await this.options.markProcessed(message);
-            return;
-        }
         const classification = await this.options.intentService.classifyOne(enriched, signal);
         if (!classification?.relevant)
             return;
@@ -409,6 +398,7 @@ export class ScanService {
         }
         let handled = false;
         if (classification.actionability === "task" &&
+            classification.ownerAction === true &&
             classification.confidence >= this.options.config.filter.minTaskConfidence) {
             if (this.hasMedia(message)) {
                 await this.queueMediaApproval(enriched, classification);
@@ -435,25 +425,12 @@ export class ScanService {
             return;
         }
         const enrichedAll = await this.enrichFiles(messages, true);
-        const addressedGroups = this.addressedContextGroups(enrichedAll);
         const accepted = [];
         for (const message of enrichedAll) {
             if (await this.skipIrrelevantFile(message, message.text))
                 continue;
             if (this.isImageOnly(message)) {
                 await this.rememberImageContext(message);
-                await this.options.markProcessed(message);
-                continue;
-            }
-            const context = addressedGroups.get(message.messageId);
-            if (context && !this.ownerMentionActive(message)) {
-                this.options.logger.info("skipped message in addressed context", {
-                    messageId: message.messageId,
-                    chatId: message.chat.id,
-                    contextGroupId: context.groupId,
-                    addressedTo: context.addressedTo,
-                });
-                await this.rememberAddressedContext(message, context);
                 await this.options.markProcessed(message);
                 continue;
             }
@@ -571,6 +548,7 @@ export class ScanService {
                 continue;
             }
             if (item.actionability === "task" &&
+                item.ownerAction === true &&
                 item.confidence >= this.options.config.filter.minTaskConfidence) {
                 if (this.hasMedia(message)) {
                     await this.queueMediaApproval(message, item);
@@ -773,139 +751,6 @@ export class ScanService {
             chatId: message.chat.id,
             ...(message.chat.name ? { chatName: message.chat.name } : {}),
         });
-    }
-    otherMentionIds(message) {
-        const ownerId = this.options.ownerOpenId();
-        const botId = this.options.config.platforms.feishu.botOpenId;
-        return message.mentions
-            .map((mention) => mention.id)
-            .filter((id) => id && id !== ownerId && id !== botId);
-    }
-    ownerMentionActive(message) {
-        const ownerId = this.options.ownerOpenId();
-        const botId = this.options.config.platforms.feishu.botOpenId;
-        const mentionIds = message.mentions.map((mention) => mention.id).filter(Boolean);
-        if ((ownerId && mentionIds.includes(ownerId)) ||
-            (botId && mentionIds.includes(botId))) {
-            return true;
-        }
-        // An explicit @other means this turn belongs to another person. Do not let
-        // recent owner activity in the group turn it into an owner task/notification.
-        if (this.otherMentionIds(message).length > 0)
-            return false;
-        const key = `${message.platform}:${message.chat.id}`;
-        const messages = this.options.chatContext.get(key)?.messages ?? [];
-        const byId = new Map(messages.map((item) => [item.messageId, item]));
-        let current = message.replyToMessageId;
-        let depth = 0;
-        while (current && depth < 5) {
-            const item = byId.get(current);
-            if (!item)
-                break;
-            if (item.mentionMe || item.mentionBot)
-                return true;
-            current = item.replyToMessageId;
-            depth += 1;
-        }
-        if (message.threadId &&
-            messages.some((item) => item.threadId === message.threadId &&
-                (item.mentionMe || item.mentionBot))) {
-            return true;
-        }
-        if (!ownerId)
-            return false;
-        const cutoff = message.createdAt - 15 * 60_000;
-        return messages.some((item) => item.senderId === ownerId && item.at >= cutoff);
-    }
-    addressedContextGroups(messages) {
-        const result = new Map();
-        const ownerId = this.options.ownerOpenId();
-        const botId = this.options.config.platforms.feishu.botOpenId;
-        const first = messages[0];
-        const previous = first
-            ? this.options.chatContext
-                .recent(`${first.platform}:${first.chat.id}`, 12)
-                .at(-1)
-            : undefined;
-        let active = previous?.contextGroupId
-            ? {
-                groupId: previous.contextGroupId,
-                addressedTo: previous.addressedTo ?? [],
-                messages: [],
-            }
-            : undefined;
-        for (const message of [...messages].sort((a, b) => a.createdAt - b.createdAt)) {
-            const ids = message.mentions.map((mention) => mention.id);
-            const mentionedOwner = Boolean(ownerId && ids.includes(ownerId));
-            const mentionedBot = Boolean(botId && ids.includes(botId));
-            if (message.sender.id === ownerId || mentionedOwner || mentionedBot) {
-                active = undefined;
-                continue;
-            }
-            const addressedTo = this.otherMentionIds(message);
-            if (addressedTo.length > 0) {
-                const sameTarget = active?.addressedTo.some((id) => addressedTo.includes(id));
-                if (active && sameTarget) {
-                    active.addressedTo = [...new Set([...active.addressedTo, ...addressedTo])];
-                    active.messages.push(message);
-                }
-                else {
-                    active = {
-                        groupId: `mention:${message.messageId}`,
-                        addressedTo,
-                        messages: [message],
-                    };
-                }
-                result.set(message.messageId, { groupId: active.groupId, addressedTo: active.addressedTo });
-                continue;
-            }
-            if (!active)
-                continue;
-            active.messages.push(message);
-            result.set(message.messageId, { groupId: active.groupId, addressedTo: active.addressedTo });
-        }
-        return result;
-    }
-    addressedContextForRealtime(message) {
-        if (this.isAddressedToOthers(message)) {
-            return {
-                groupId: `mention:${message.messageId}`,
-                addressedTo: this.otherMentionIds(message),
-            };
-        }
-        const stored = this.options.chatContext
-            .get(`${message.platform}:${message.chat.id}`)
-            ?.messages.find((item) => item.messageId === message.messageId);
-        if (!stored?.contextGroupId)
-            return undefined;
-        return { groupId: stored.contextGroupId, addressedTo: stored.addressedTo ?? [] };
-    }
-    async rememberAddressedContext(message, context) {
-        this.options.chatContext.append(`${message.platform}:${message.chat.id}`, {
-            messageId: message.messageId,
-            senderId: message.sender.id,
-            ...(message.sender.displayName ? { senderName: message.sender.displayName } : {}),
-            text: message.text,
-            at: message.createdAt,
-            ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
-            ...(message.threadId ? { threadId: message.threadId } : {}),
-            mentionMe: false,
-            mentionBot: false,
-            ...(context.addressedTo.length > 0 ? { addressedTo: context.addressedTo } : {}),
-            contextGroupId: context.groupId,
-            ...(message.attachments ? { attachments: message.attachments } : {}),
-            origin: "group_all",
-        }, {
-            platform: message.platform,
-            chatId: message.chat.id,
-            ...(message.chat.name ? { chatName: message.chat.name } : {}),
-        });
-    }
-    isAddressedToOthers(message) {
-        const ownerId = this.options.ownerOpenId();
-        const botId = this.options.config.platforms.feishu.botOpenId;
-        const ids = message.mentions.map((mention) => mention.id).filter(Boolean);
-        return ids.length > 0 && !ids.includes(ownerId ?? "") && !ids.includes(botId ?? "");
     }
     hasMedia(message) {
         return (message.attachments ?? []).some((attachment) => attachment.kind === "image" || attachment.kind === "file");

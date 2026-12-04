@@ -548,6 +548,10 @@ function buildPrompt(
     "只输出严格 JSON，不输出 Markdown、解释或多余文字。",
     "不确定时倾向于 relevant=true，但降低 confidence。",
     "owner_attention 默认 false；只有与主人职责冲突、出现不同意见、风险、需要主人决策时才 true。普通讨论、fyi、寒暄一律 false。",
+    "owner_action 表示这条消息是否真的需要 owner 本人执行、决策、审批或验收；不是“项目相关”，也不是“群里有任务”。",
+    "如果消息明确 @ 其他成员并把具体动作交给对方，而 owner 不是被 @ 者、不是回复对象、也不是验收/决策人，则 owner_action=false，actionability 用 fyi/notification，不要建 owner task。",
+    "只有 owner 被明确要求行动，或 owner 是任务责任人/审批人/验收人时，owner_action=true。不要因为群职责或项目相关就设 true。",
+    "owner_action 和 owner_attention 分开：owner_attention 只表示需要 owner 关注，不等于 owner 要执行。",
     "如果用户画像为空，把项目群里的需求、方案、接口/字段、测试、故障、任务安排、评审意见都视为可能相关；只有寒暄、通知、纯表情、已明确解决的问题才判 noise。",
     "不要把“用户不是项目负责人”当作无关理由。",
     "关键词命中是强信号之一，不是唯一依据：没命中也可能相关，命中也可能只是转发、反讽或别人的话题。",
@@ -563,7 +567,7 @@ function buildPrompt(
     "prefilter 是本地初筛提示，不是最终结论；你可以推翻它，但必须说明原因。",
     "layer 可选：web_ui, web_api, service, pg, kafka, engine, protocol, performance, deploy, unknown。",
     "同时输出 perf_target（性能压测目标）、kafka_role（producer/consumer/unknown）、protocol_family（如 http/dns/tls/iec104）。",
-    "输出格式：{\"results\":[{\"message_id\":\"...\",\"relevant\":true,\"actionability\":\"task\",\"owner_attention\":false,\"layer\":\"unknown\",\"perf_target\":null,\"kafka_role\":\"unknown\",\"protocol_family\":null,\"reason\":\"...\",\"confidence\":0.9,\"task\":{\"title\":\"...\",\"project\":\"...\",\"deadline\":null,\"requester\":\"...\",\"acceptance_hint\":\"...\"}}]}",
+    "输出格式：{\"results\":[{\"message_id\":\"...\",\"relevant\":true,\"actionability\":\"task\",\"owner_attention\":false,\"owner_action\":false,\"layer\":\"unknown\",\"perf_target\":null,\"kafka_role\":\"unknown\",\"protocol_family\":null,\"reason\":\"...\",\"confidence\":0.9,\"task\":{\"title\":\"...\",\"project\":\"...\",\"deadline\":null,\"requester\":\"...\",\"acceptance_hint\":\"...\"}}]}",
   ].join("\n");
 
   const payload = {
@@ -642,6 +646,7 @@ export function parseClassification(
       confidence,
       keywordHit: false,
       ownerAttention: Boolean(item.owner_attention),
+      ownerAction: Boolean(item.owner_action),
       ...(ownership ? { ownership } : {}),
       ...(typeof item.ownership_confidence === "number"
         ? { ownershipConfidence: clamp(item.ownership_confidence, 0, 1) }
