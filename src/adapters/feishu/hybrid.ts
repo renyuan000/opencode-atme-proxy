@@ -103,6 +103,12 @@ export class HybridFeishuAdapter implements PlatformAdapter {
     return this.adapter.recallMessage(chatId, messageId);
   }
 
+  fetchDocumentText(
+    url: string,
+  ): Promise<{ title?: string; text: string; url: string } | undefined> {
+    return this.adapter.fetchDocumentText(url);
+  }
+
   fetchResource(
     messageId: string,
     key: string,

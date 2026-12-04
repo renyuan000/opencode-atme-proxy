@@ -1907,6 +1907,18 @@ export class ProxyRuntime {
         return;
       }
     }
+    if (
+      message.chat.kind === "group" &&
+      this.config.policy.defaultDenyGroups &&
+      !this.groupIds.has(message.chat.id)
+    ) {
+      this.logger.info("ignoring message from group not in allowlist", {
+        chatId: message.chat.id,
+        chatName,
+        messageId: message.messageId,
+      });
+      return;
+    }
     await this.ensureGroupWorkspace(
       message.chat.id,
       message.chat.kind === "direct" ? "私聊" : chatName,
@@ -1958,16 +1970,6 @@ export class ProxyRuntime {
         };
       }
       await this.handleDirectMessage(message);
-      return;
-    }
-    if (this.config.policy.defaultDenyGroups && !this.groupIds.has(message.chat.id)) {
-      this.logger.info("ignoring message from group not in allowlist", {
-        chatId: message.chat.id,
-        chatName,
-        messageId: message.messageId,
-        mentionMe: this.isMentionMe(message),
-        mentionBot: this.isMentionBot(message),
-      });
       return;
     }
     const dedupKey = `${message.platform}:${message.messageId}`;

@@ -59,6 +59,9 @@ export class HybridFeishuAdapter {
     recallMessage(chatId, messageId) {
         return this.adapter.recallMessage(chatId, messageId);
     }
+    fetchDocumentText(url) {
+        return this.adapter.fetchDocumentText(url);
+    }
     fetchResource(messageId, key, kind) {
         return this.adapter.fetchResource(messageId, key, kind);
     }

@@ -42,6 +42,11 @@ export declare class HybridFeishuAdapter implements PlatformAdapter {
     renderReplyManagement(view: Parameters<NonNullable<PlatformAdapter["renderReplyManagement"]>>[0]): OutboundMessage;
     renderCancelConfirm(input: Parameters<NonNullable<PlatformAdapter["renderCancelConfirm"]>>[0]): OutboundMessage;
     recallMessage(chatId: string, messageId: string): Promise<void>;
+    fetchDocumentText(url: string): Promise<{
+        title?: string;
+        text: string;
+        url: string;
+    } | undefined>;
     fetchResource(messageId: string, key: string, kind?: "image" | "file"): Promise<{
         data: Buffer;
         mime: string;
