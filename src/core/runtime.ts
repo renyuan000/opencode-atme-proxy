@@ -6033,6 +6033,72 @@ export class ProxyRuntime {
     }
   }
 
+  private isDirectChat(chatId: string): boolean {
+    return this.groupState.all().some((info) => info.chatId === chatId && info.name === "私聊");
+  }
+
+  private resolveDmWorkspace(chatId: string): {
+    worktree: string;
+    coreProjects: string[];
+    writableProjects: string[];
+    referenceProjects: string[];
+    workspaceRoot?: string;
+    workspaceProjects: WorkspaceProjectInfo[];
+    workspaceDocs?: string[];
+    workspace: boolean;
+    resolved: boolean;
+    reason: string;
+  } {
+    const projects = new Map<string, WorkspaceProjectInfo>();
+    const add = (path: string, name?: string) => {
+      if (!path) return;
+      const normalized = resolve(path);
+      if (!projects.has(normalized)) {
+        projects.set(normalized, {
+          name: name ?? (normalized.split("/").filter(Boolean).pop() ?? normalized),
+          path: normalized,
+        });
+      }
+    };
+    for (const group of this.config.platforms.feishu.groups) {
+      const workspaceRoot = group.workspace?.root;
+      for (const project of group.workspace?.projects ?? []) {
+        add(
+          isAbsolute(project.path)
+            ? project.path
+            : workspaceRoot
+              ? resolve(workspaceRoot, project.path)
+              : project.path,
+          project.name,
+        );
+      }
+      for (const path of [
+        ...(group.project?.primary ?? []),
+        ...(group.project?.core ?? []),
+        ...(group.project?.reference ?? []),
+        ...(group.project?.secondary ?? []),
+      ]) {
+        add(path);
+      }
+    }
+    if (this.config.project.worktree) add(this.config.project.worktree);
+    const workspaceProjects = [...projects.values()];
+    const worktree =
+      this.config.project.worktree ??
+      workspaceProjects[0]?.path ??
+      join(this.stateDir, "scratch");
+    return {
+      worktree,
+      coreProjects: workspaceProjects.map((project) => project.path),
+      writableProjects: workspaceProjects.map((project) => project.path),
+      referenceProjects: [],
+      workspaceProjects,
+      workspace: true,
+      resolved: true,
+      reason: "dm multi-project workspace",
+    };
+  }
+
   private async discoverWorkspaceProjects(root: string): Promise<WorkspaceProjectInfo[]> {
     const roots = [join(root, "worktrees"), root];
     for (const dir of roots) {
@@ -6087,6 +6153,9 @@ export class ProxyRuntime {
     const groupConfig = this.config.platforms.feishu.groups.find(
       (group) => group.chatId === chatId,
     );
+    if (!groupConfig && this.isDirectChat(chatId)) {
+      return this.resolveDmWorkspace(chatId);
+    }
     const workspaceConfig = groupConfig?.workspace;
     if (workspaceConfig) {
       const groupRoot =

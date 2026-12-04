@@ -252,6 +252,8 @@ export declare class ProxyRuntime {
     private updateGroupSummary;
     private doUpdateGroupSummary;
     private maybeCompactGroupSession;
+    private isDirectChat;
+    private resolveDmWorkspace;
     private discoverWorkspaceProjects;
     private discoverWorkspaceDocs;
     private resolveProject;
