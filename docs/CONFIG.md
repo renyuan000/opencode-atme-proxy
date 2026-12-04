@@ -117,7 +117,9 @@ ATME_OPENCODE_URL=http://127.0.0.1:19876
 
 - **OpenCode 已配置的模型**用于：群回复、任务分析、开发执行、评审。这部分不用重复配置，只要 `opencode serve` 在跑。
 - **批量筛选**默认用 OpenCode 的主模型（`filter.mode="opencode"`），不需要额外配置 baseUrl/API Key。
-- 想省钱可改成独立低成本模型：`filter.mode="external"`，再配 `baseUrl/model/apiKey`。
+- OpenCode 模式可以显式指定筛选模型：`opencode.filterModel`；再配置 `opencode.filterFallbackModels` 做多级降级，最后回退到 `analysis.model`。
+- 免费模型不是安装时自动写死的默认值：默认不设置 `filterModel`，而是复用已有 OpenCode session/默认模型。需要免费模型时显式配置，避免在没装该模型的机器上启动即失败。
+- 想省钱也可改成独立低成本模型：`filter.mode="external"`，再配 `baseUrl/model/apiKey`。
 - 如果你想先用起来、不想单独配筛选模型：把 `filter.enabled` 设为 `false`，@ 消息仍会走 OpenCode 主模型，但周期筛选会关闭。
 - OpenCode 模式下筛选超时由 `filter.timeoutMs` 控制；超时会快速失败并保留消息待重试，不再等满整个扫描任务。
 - 你的 OpenCode 已配好，**不需要再配一遍模型**；`setup` 里的“低成本模型”是可选项。
@@ -128,6 +130,7 @@ ATME_OPENCODE_URL=http://127.0.0.1:19876
 | 用途 | 配置 | 说明 |
 |------|------|------|
 | 筛选（OpenCode） | `opencode.filterModel` | 不配时复用最近直接 OpenCode session 的模型；再不行才用 OpenCode 默认模型 |
+| 筛选降级链 | `opencode.filterFallbackModels` | 主模型失败后按顺序降级；最后追加 `analysis.model` 作为最终兜底 |
 | 筛选（独立网关） | `filter.model` + `filter.baseUrl` | `filter.mode=external` 时使用 |
 | 群回复/代答 | `opencode.replyModel` | reply worker 的模型；不配则用 OpenCode/agent 默认模型 |
 | 任务分析/核实 | `analysis.model` | analysis 与 analysis-check worker 的模型；不配则用 OpenCode/agent 默认模型 |
@@ -135,6 +138,53 @@ ATME_OPENCODE_URL=http://127.0.0.1:19876
 执行/评审如果未显式配置模型，最终由 OpenCode 的 `executionAgent`/`reviewer` 或 OpenCode 默认模型决定。
 
 筛选失败告警会带上实际使用的 `provider/model`、失败原因和日志路径。
+
+#### 免费筛选模型与 3 级 fallback 示例
+
+当前 OpenCode 模型列表可通过：
+
+```bash
+opencode models --verbose
+```
+
+按 `cost.input=0 && cost.output=0` 找免费模型。示例配置：
+
+```json
+{
+  "opencode": {
+    "filterModel": {
+      "providerID": "opencode",
+      "modelID": "deepseek-v4.1-flash-free"
+    },
+    "filterFallbackModels": [
+      {
+        "providerID": "opencode-go",
+        "modelID": "deepseek-v4.1-flash"
+      }
+    ]
+  },
+  "analysis": {
+    "model": {
+      "providerID": "big-model",
+      "modelID": "deepseek-v4.1-flash-1017"
+    }
+  }
+}
+```
+
+实际顺序：
+
+```text
+opencode/deepseek-v4.1-flash-free
+  -> opencode-go/deepseek-v4.1-flash
+  -> big-model/deepseek-v4.1-flash-1017
+```
+
+说明：
+
+- 免费模型失败两次后进入 5 分钟冷却，再尝试下一级。
+- 最后一级固定使用 `analysis.model` 兜底。
+- 默认安装**不会**自动探测并写入免费模型；需要显式配置，避免不同机器模型列表不一致导致启动失败。
 
 ### 关键配置
 
