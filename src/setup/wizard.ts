@@ -256,8 +256,8 @@ async function ask(existing: Partial<AppConfig>): Promise<Answers> {
   output.write(
     "\n关于“配置 LLM”：\n" +
       "  OpenCode 已配置的模型用于群回复、任务分析、开发执行。\n" +
-      "  批量筛选建议单独配一个低成本 OpenAI 兼容模型，避免用主模型烧钱。\n" +
-      "  如果你不想单独配，可让筛选也走 OpenCode，但本期需要填 baseUrl/model。\n\n",
+      "  批量筛选默认走 OpenCode 的筛选模型；如不单独配置，直接留空即可。\n" +
+      "  想用独立低成本模型，再填写下面的 baseUrl/model；会切换为 filter.mode=external。\n\n",
   );
   const filterBaseUrl = await askText(
     "低成本模型 baseUrl (OpenAI 兼容，含 /v1)",
@@ -332,7 +332,13 @@ function buildConfig(existing: Partial<AppConfig>, answers: Answers): AppConfig 
     ...(base.platforms.feishu ?? {}),
   };
   base.filter = base.filter ?? {};
-  base.filter.enabled = Boolean(answers.filterBaseUrl && answers.filterModel);
+  const separateFilter = Boolean(answers.filterBaseUrl && answers.filterModel);
+  base.filter.mode = separateFilter ? "external" : "opencode";
+  if (separateFilter) {
+    base.filter.enabled = true;
+  } else {
+    base.filter.enabled = base.filter.enabled ?? true;
+  }
   if (answers.filterBaseUrl) base.filter.baseUrl = answers.filterBaseUrl;
   if (answers.filterModel) base.filter.model = answers.filterModel;
   base.filter.apiKeyEnv = "ATME_FILTER_API_KEY";
@@ -540,17 +546,27 @@ export async function runDoctor(configPath?: string): Promise<DoctorCheck[]> {
   }
 
   if (loaded.config.filter.enabled) {
-    checks.push({
-      ok: Boolean(loaded.config.filter.baseUrl && loaded.config.filter.model),
-      label: "筛选模型配置",
-      detail: `${loaded.config.filter.baseUrl ?? "?"} / ${loaded.config.filter.model ?? "?"}`,
-    });
-    checks.push({
-      ok: Boolean(loaded.secrets.filterApiKey),
-      label: "筛选模型 API Key",
-      detail: loaded.secrets.filterApiKey ? "已设置" : "缺失",
-      fix: "在 .env 设置 ATME_FILTER_API_KEY",
-    });
+    if (loaded.config.filter.mode === "external") {
+      checks.push({
+        ok: Boolean(loaded.config.filter.baseUrl && loaded.config.filter.model),
+        label: "筛选模型配置",
+        detail: `${loaded.config.filter.baseUrl ?? "?"} / ${loaded.config.filter.model ?? "?"}`,
+      });
+      checks.push({
+        ok: Boolean(loaded.secrets.filterApiKey),
+        label: "筛选模型 API Key",
+        detail: loaded.secrets.filterApiKey ? "已设置" : "缺失",
+        fix: "在 .env 设置 ATME_FILTER_API_KEY",
+      });
+    } else {
+      checks.push({
+        ok: true,
+        label: "筛选模型配置",
+        detail: loaded.config.opencode.filterModel
+          ? `${loaded.config.opencode.filterModel.providerID}/${loaded.config.opencode.filterModel.modelID}`
+          : "OpenCode 默认/会话模型",
+      });
+    }
   } else {
     checks.push({
       ok: true,
