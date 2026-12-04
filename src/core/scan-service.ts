@@ -861,6 +861,18 @@ export class ScanService {
   }
 
   private ownerMentionActive(message: IncomingMessage): boolean {
+    const ownerId = this.options.ownerOpenId();
+    const botId = this.options.config.platforms.feishu.botOpenId;
+    const mentionIds = message.mentions.map((mention) => mention.id).filter(Boolean);
+    if (
+      (ownerId && mentionIds.includes(ownerId)) ||
+      (botId && mentionIds.includes(botId))
+    ) {
+      return true;
+    }
+    // An explicit @other means this turn belongs to another person. Do not let
+    // recent owner activity in the group turn it into an owner task/notification.
+    if (this.otherMentionIds(message).length > 0) return false;
     const key = `${message.platform}:${message.chat.id}`;
     const messages = this.options.chatContext.get(key)?.messages ?? [];
     const byId = new Map(messages.map((item) => [item.messageId, item]));
@@ -883,7 +895,6 @@ export class ScanService {
     ) {
       return true;
     }
-    const ownerId = this.options.ownerOpenId();
     if (!ownerId) return false;
     const cutoff = message.createdAt - 15 * 60_000;
     return messages.some(
