@@ -110,8 +110,8 @@ export class ContextService {
     );
   }
 
-  summaryText(_platform: string, _chatId: string): string {
-    return "";
+  summaryText(_platform: string, chatId: string): string {
+    return this.options.rollingContextFor?.(chatId) ?? "";
   }
 
   sourceCandidates(text: string, currentChatId?: string): SourceCandidates {
@@ -487,16 +487,20 @@ export class ContextService {
   }
 
   async ownerOverview(message: IncomingMessage): Promise<string> {
-    const { config, memory, tasks, groupContext } = this.options;
+    const { config, memory, tasks } = this.options;
     const groups = config.platforms.feishu.groups;
     const names = new Map(groups.map((group) => [group.chatId, group.name ?? group.chatId]));
-    const summaries = (groupContext.list?.() ?? [])
+    const summaries = groups
+      .map((group) => ({
+        group,
+        summary: this.options.rollingContextFor?.(group.chatId) ?? "",
+      }))
       .filter((item) => item.summary.trim())
       .slice(0, 2)
-      .map((item) => {
-        const chatId = item.chatId.split(":").pop() ?? item.chatId;
-        return `【${names.get(chatId) ?? chatId}】${item.summary}`;
-      });
+      .map(
+        (item) =>
+          `【${item.group.name ?? item.group.chatId}】${item.summary}`,
+      );
     const allTasks = tasks.list ? await tasks.list() : [];
     const openTasks = allTasks
       .filter(

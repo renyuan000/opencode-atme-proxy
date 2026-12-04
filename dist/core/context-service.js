@@ -20,8 +20,8 @@ export class ContextService {
         const lines = records.map((record) => `- [${record.kind}${record.pinned ? ",pin" : ""}] ${record.key}: ${record.value}`);
         return truncate(["已知关键信息（优先参考，与当前消息冲突时以当前消息为准）：", ...lines].join("\n"), config.memory.injectMaxChars);
     }
-    summaryText(_platform, _chatId) {
-        return "";
+    summaryText(_platform, chatId) {
+        return this.options.rollingContextFor?.(chatId) ?? "";
     }
     sourceCandidates(text, currentChatId) {
         const haystack = text.toLowerCase();
@@ -381,16 +381,17 @@ export class ContextService {
             .map((record) => `- ${new Date(record.ts).toLocaleString()} ${record.senderName ?? record.senderId ?? ""}: ${truncateMiddle(record.text, 200)}`);
     }
     async ownerOverview(message) {
-        const { config, memory, tasks, groupContext } = this.options;
+        const { config, memory, tasks } = this.options;
         const groups = config.platforms.feishu.groups;
         const names = new Map(groups.map((group) => [group.chatId, group.name ?? group.chatId]));
-        const summaries = (groupContext.list?.() ?? [])
+        const summaries = groups
+            .map((group) => ({
+            group,
+            summary: this.options.rollingContextFor?.(group.chatId) ?? "",
+        }))
             .filter((item) => item.summary.trim())
             .slice(0, 2)
-            .map((item) => {
-            const chatId = item.chatId.split(":").pop() ?? item.chatId;
-            return `【${names.get(chatId) ?? chatId}】${item.summary}`;
-        });
+            .map((item) => `【${item.group.name ?? item.group.chatId}】${item.summary}`);
         const allTasks = tasks.list ? await tasks.list() : [];
         const openTasks = allTasks
             .filter((task) => !task.archivedAt &&

@@ -82,7 +82,7 @@ export declare class ContextService {
     private readonly options;
     constructor(options: ContextServiceOptions);
     memoryBlock(platform: string, chatId: string | undefined, text: string): string;
-    summaryText(_platform: string, _chatId: string): string;
+    summaryText(_platform: string, chatId: string): string;
     sourceCandidates(text: string, currentChatId?: string): SourceCandidates;
     instructionBlock(text: string): string;
     layeredContext(message: IncomingMessage): Promise<string>;
