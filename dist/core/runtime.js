@@ -3286,6 +3286,21 @@ export class ProxyRuntime {
             clearTimeout(timer);
         }
     }
+    async findTaskForOwnerGroupMessage(message) {
+        if (!message.threadId && !message.replyToMessageId)
+            return undefined;
+        const tasks = await this.tasks.list();
+        const recent = this.chatContext.recent(`${message.platform}:${message.chat.id}`, 40, message.messageId);
+        const sameThread = new Set(recent
+            .filter((item) => message.threadId && item.threadId === message.threadId)
+            .map((item) => item.messageId));
+        return tasks
+            .filter((task) => !task.archivedAt &&
+            task.chatId === message.chat.id &&
+            ["candidate", "analyzing", "needs_info", "awaiting_approval", "failed", "expired"].includes(task.state))
+            .find((task) => task.messageIds.some((id) => id === message.replyToMessageId || sameThread.has(id)) ||
+            task.supplements?.some((item) => item.messageId === message.replyToMessageId));
+    }
     async findActiveTaskForGroup(chatId) {
         const tasks = await this.tasks.list();
         return tasks
@@ -3384,6 +3399,9 @@ export class ProxyRuntime {
                 explicitTaskId && task?.chatId === explicitGroup.chatId
                     ? task
                     : await this.findActiveTaskForGroup(explicitGroup.chatId);
+        }
+        if (!task && message.chat.kind === "group") {
+            task = await this.findTaskForOwnerGroupMessage(message);
         }
         if (!task)
             return false;

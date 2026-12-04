@@ -194,6 +194,7 @@ export declare class ProxyRuntime {
     private handleFileListRequest;
     private findActiveDmTask;
     private shouldContinueDmAnchor;
+    private findTaskForOwnerGroupMessage;
     private findActiveTaskForGroup;
     private asksForAnalysis;
     private handleTaskSupplement;
