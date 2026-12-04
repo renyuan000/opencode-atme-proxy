@@ -482,7 +482,10 @@ export class ReplyService {
         const ownerContext = wantsOwnerOverview
             ? (await this.options.ownerOverview?.(message) ?? "")
             : "";
-        const linkedDocuments = await this.loadLinkedDocuments(message, quoteBlock);
+        const linkedDocuments = await this.loadLinkedDocuments(message, [
+            ...quoteBlock,
+            ...recent.map((item) => item.text),
+        ]);
         const sourceCandidates = this.options.contextService.sourceCandidates([message.text, ...linkedDocuments, documentText ?? ""].join("\n"), message.chat.id);
         const sourceHint = sourceCandidates.groups.length > 0 || sourceCandidates.projects.length > 0
             ? [
