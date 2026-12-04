@@ -10,6 +10,7 @@ export interface FallbackLlmOptions {
   cooldownMs?: number;
   primaryTimeoutMs?: number;
   fallbackTimeoutMs?: number;
+  label?: string;
 }
 
 export class FallbackLlmClient implements LlmClient {
@@ -19,12 +20,14 @@ export class FallbackLlmClient implements LlmClient {
   private readonly cooldownMs: number;
   private readonly primaryTimeoutMs: number;
   private readonly fallbackTimeoutMs: number;
+  private readonly label: string;
 
   constructor(private readonly options: FallbackLlmOptions) {
     this.blockAfter = options.blockAfter ?? 2;
     this.cooldownMs = options.cooldownMs ?? 5 * 60_000;
     this.primaryTimeoutMs = options.primaryTimeoutMs ?? 20_000;
     this.fallbackTimeoutMs = options.fallbackTimeoutMs ?? 60_000;
+    this.label = options.label ?? "filter";
   }
 
   private async withTimeout<T>(
@@ -57,7 +60,7 @@ export class FallbackLlmClient implements LlmClient {
         const completion = await this.withTimeout(
           this.options.primary.complete(messages, signal),
           this.primaryTimeoutMs,
-          "filter primary",
+          `${this.label} primary`,
         );
         this.failures = 0;
         this.blockedUntil = 0;
@@ -67,7 +70,7 @@ export class FallbackLlmClient implements LlmClient {
         if (this.failures >= this.blockAfter) {
           this.blockedUntil = now + this.cooldownMs;
         }
-        this.options.logger.warn("filter primary model failed; using fallback", {
+        this.options.logger.warn(`${this.label} primary model failed; using fallback`, {
           failures: this.failures,
           cooldownSeconds: this.blockedUntil > now ? Math.ceil((this.blockedUntil - now) / 1000) : 0,
           error: toErrorMessage(error),
@@ -77,7 +80,7 @@ export class FallbackLlmClient implements LlmClient {
     return this.withTimeout(
       this.options.fallback.complete(messages, signal),
       this.fallbackTimeoutMs,
-      "filter fallback",
+      `${this.label} fallback`,
     );
   }
 }

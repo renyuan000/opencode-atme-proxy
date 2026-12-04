@@ -8,6 +8,7 @@ export interface FallbackLlmOptions {
     cooldownMs?: number;
     primaryTimeoutMs?: number;
     fallbackTimeoutMs?: number;
+    label?: string;
 }
 export declare class FallbackLlmClient implements LlmClient {
     private readonly options;
@@ -17,6 +18,7 @@ export declare class FallbackLlmClient implements LlmClient {
     private readonly cooldownMs;
     private readonly primaryTimeoutMs;
     private readonly fallbackTimeoutMs;
+    private readonly label;
     constructor(options: FallbackLlmOptions);
     private withTimeout;
     complete(messages: LlmMessage[], signal?: AbortSignal): Promise<LlmCompletion>;

@@ -759,6 +759,16 @@ export declare const AppConfigSchema: z.ZodObject<{
             providerID: string;
             modelID: string;
         }>>;
+        filterFallbackModels: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            providerID: z.ZodString;
+            modelID: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            providerID: string;
+            modelID: string;
+        }, {
+            providerID: string;
+            modelID: string;
+        }>, "many">>;
         keepSessions: z.ZodDefault<z.ZodBoolean>;
         sessionListVisible: z.ZodDefault<z.ZodBoolean>;
         compactEveryPrompts: z.ZodOptional<z.ZodNumber>;
@@ -780,6 +790,10 @@ export declare const AppConfigSchema: z.ZodObject<{
             providerID: string;
             modelID: string;
         } | undefined;
+        filterFallbackModels?: {
+            providerID: string;
+            modelID: string;
+        }[] | undefined;
         compactEveryPrompts?: number | undefined;
     }, {
         baseUrl?: string | undefined;
@@ -797,6 +811,10 @@ export declare const AppConfigSchema: z.ZodObject<{
             providerID: string;
             modelID: string;
         } | undefined;
+        filterFallbackModels?: {
+            providerID: string;
+            modelID: string;
+        }[] | undefined;
         keepSessions?: boolean | undefined;
         sessionListVisible?: boolean | undefined;
         compactEveryPrompts?: number | undefined;
@@ -1315,6 +1333,10 @@ export declare const AppConfigSchema: z.ZodObject<{
             providerID: string;
             modelID: string;
         } | undefined;
+        filterFallbackModels?: {
+            providerID: string;
+            modelID: string;
+        }[] | undefined;
         compactEveryPrompts?: number | undefined;
     };
     version: number;
@@ -1705,6 +1727,10 @@ export declare const AppConfigSchema: z.ZodObject<{
             providerID: string;
             modelID: string;
         } | undefined;
+        filterFallbackModels?: {
+            providerID: string;
+            modelID: string;
+        }[] | undefined;
         keepSessions?: boolean | undefined;
         sessionListVisible?: boolean | undefined;
         compactEveryPrompts?: number | undefined;

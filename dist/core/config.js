@@ -158,6 +158,12 @@ const OpenCodeSchema = z.object({
     filterModel: z
         .object({ providerID: z.string().min(1), modelID: z.string().min(1) })
         .optional(),
+    filterFallbackModels: z
+        .array(z.object({
+        providerID: z.string().min(1),
+        modelID: z.string().min(1),
+    }))
+        .optional(),
     keepSessions: z.boolean().default(true),
     sessionListVisible: z.boolean().default(true),
     compactEveryPrompts: z.number().int().min(2).max(100).optional(),

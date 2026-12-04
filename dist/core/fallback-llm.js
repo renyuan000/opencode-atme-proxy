@@ -7,12 +7,14 @@ export class FallbackLlmClient {
     cooldownMs;
     primaryTimeoutMs;
     fallbackTimeoutMs;
+    label;
     constructor(options) {
         this.options = options;
         this.blockAfter = options.blockAfter ?? 2;
         this.cooldownMs = options.cooldownMs ?? 5 * 60_000;
         this.primaryTimeoutMs = options.primaryTimeoutMs ?? 20_000;
         this.fallbackTimeoutMs = options.fallbackTimeoutMs ?? 60_000;
+        this.label = options.label ?? "filter";
     }
     async withTimeout(promise, timeoutMs, label) {
         let timer;
@@ -38,7 +40,7 @@ export class FallbackLlmClient {
         const now = Date.now();
         if (this.failures < this.blockAfter || now >= this.blockedUntil) {
             try {
-                const completion = await this.withTimeout(this.options.primary.complete(messages, signal), this.primaryTimeoutMs, "filter primary");
+                const completion = await this.withTimeout(this.options.primary.complete(messages, signal), this.primaryTimeoutMs, `${this.label} primary`);
                 this.failures = 0;
                 this.blockedUntil = 0;
                 return completion;
@@ -48,14 +50,14 @@ export class FallbackLlmClient {
                 if (this.failures >= this.blockAfter) {
                     this.blockedUntil = now + this.cooldownMs;
                 }
-                this.options.logger.warn("filter primary model failed; using fallback", {
+                this.options.logger.warn(`${this.label} primary model failed; using fallback`, {
                     failures: this.failures,
                     cooldownSeconds: this.blockedUntil > now ? Math.ceil((this.blockedUntil - now) / 1000) : 0,
                     error: toErrorMessage(error),
                 });
             }
         }
-        return this.withTimeout(this.options.fallback.complete(messages, signal), this.fallbackTimeoutMs, "filter fallback");
+        return this.withTimeout(this.options.fallback.complete(messages, signal), this.fallbackTimeoutMs, `${this.label} fallback`);
     }
 }
 //# sourceMappingURL=fallback-llm.js.map

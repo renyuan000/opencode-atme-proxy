@@ -87,6 +87,7 @@
     "baseUrl": "http://127.0.0.1:19876",
     "passwordEnv": "ATME_OPENCODE_PASSWORD",
     "sessionTitlePrefix": "atme",
+    "filterFallbackModels": [],
     "keepSessions": true,
     "sessionListVisible": true
   },

@@ -5061,22 +5061,36 @@ function createFilterClient(options, logger) {
             logger: logger.child(scope),
         });
         const primaryModel = config.opencode.filterModel ?? config.analysis.model;
-        const fallbackModel = config.analysis.model;
-        if (primaryModel &&
-            fallbackModel &&
-            (primaryModel.providerID !== fallbackModel.providerID ||
-                primaryModel.modelID !== fallbackModel.modelID)) {
-            const primary = makeClient(primaryModel, Math.min(config.filter.timeoutMs, 20_000), "filter");
-            const fallback = makeClient(fallbackModel, Math.min(config.filter.timeoutMs, 60_000), "filter-fallback");
-            return new FallbackLlmClient({
-                primary,
-                fallback,
-                logger: logger.child("filter-fallback"),
-                primaryTimeoutMs: Math.min(config.filter.timeoutMs, 20_000),
-                fallbackTimeoutMs: Math.min(config.filter.timeoutMs, 60_000),
+        const models = [
+            primaryModel,
+            ...(config.opencode.filterFallbackModels ?? []),
+            config.analysis.model,
+        ].filter((model) => Boolean(model?.providerID && model.modelID));
+        const unique = models.filter((model, index, all) => all.findIndex((item) => item.providerID === model.providerID && item.modelID === model.modelID) === index);
+        if (unique.length === 0) {
+            return makeClient(undefined, config.filter.timeoutMs, "filter");
+        }
+        logger.info("filter model chain", {
+            models: unique.map((model) => `${model.providerID}/${model.modelID}`),
+        });
+        if (unique.length === 1) {
+            return makeClient(unique[0], config.filter.timeoutMs, "filter");
+        }
+        const primaryTimeout = Math.min(config.filter.timeoutMs, 20_000);
+        const finalTimeout = Math.min(config.filter.timeoutMs, 60_000);
+        let client = makeClient(unique.at(-1), finalTimeout, "filter-final");
+        for (let index = unique.length - 2; index >= 0; index -= 1) {
+            const model = unique[index];
+            client = new FallbackLlmClient({
+                primary: makeClient(model, primaryTimeout, `filter-${index + 1}`),
+                fallback: client,
+                logger: logger.child(`filter-fallback-${index + 1}`),
+                label: `filter level ${index + 1}`,
+                primaryTimeoutMs: primaryTimeout,
+                fallbackTimeoutMs: 110_000,
             });
         }
-        return makeClient(primaryModel, config.filter.timeoutMs, "filter");
+        return client;
     }
     if (!config.filter.enabled) {
         return {
