@@ -4002,12 +4002,16 @@ export class ProxyRuntime {
 
   private async maybeRefreshRollingContext(chatId: string): Promise<void> {
     if (this.rollingRefreshing.has(chatId)) return;
-    const messages = this.messageArchives.forChat(chatId).recent(chatId, 40);
-    if (messages.length < 20) return;
+    const recent = this.messageArchives.forChat(chatId).recent(chatId, 80);
+    if (recent.length < 20) return;
     const current = this.rollingContext.forChat(chatId).get();
     const coversTo = current?.coversTo ?? 0;
-    const fresh = messages.filter((message) => message.at > coversTo);
+    const fresh = current
+      ? recent.filter((message) => message.at > coversTo)
+      : recent;
     if (current && fresh.length < 20) return;
+    const messages = fresh.slice(0, 40);
+    if (messages.length === 0) return;
     this.rollingRefreshing.add(chatId);
     const latest = messages.at(-1)?.at ?? 0;
     const controller = new AbortController();
@@ -4034,7 +4038,7 @@ export class ProxyRuntime {
                 id: message.messageId,
                 at: message.at,
                 sender: message.senderName ?? message.senderId,
-                text: truncateMiddle(message.text, 300),
+                text: truncateMiddle(message.text, 200),
               })),
             }),
           },
@@ -4050,9 +4054,14 @@ export class ProxyRuntime {
         summary: truncateMiddle(summary, 500),
         decisions: stringArray(parsed?.decisions).slice(0, 8),
         openItems: stringArray(parsed?.open_items).slice(0, 8),
-        coversFrom: current?.coversTo ?? messages[0]?.at ?? latest,
+        coversFrom: current?.coversFrom ?? messages[0]?.at ?? latest,
         coversTo: latest,
-        sourceMessageIds: messages.map((message) => message.messageId).slice(-40),
+        sourceMessageIds: [
+          ...new Set([
+            ...(current?.sourceMessageIds ?? []),
+            ...messages.map((message) => message.messageId),
+          ]),
+        ].slice(-80),
         updatedAt: Date.now(),
       });
       await this.audit.append({
