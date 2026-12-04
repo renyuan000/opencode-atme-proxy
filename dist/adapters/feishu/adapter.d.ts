@@ -49,6 +49,7 @@ export declare class FeishuAdapter implements PlatformAdapter {
     readonly platform = "feishu";
     private readonly logger;
     private readonly client;
+    private readonly documentReader;
     private botOpenId?;
     private botName?;
     private handlers?;
@@ -111,9 +112,6 @@ export declare class FeishuAdapter implements PlatformAdapter {
         text: string;
         url: string;
     } | undefined>;
-    private readSpreadsheet;
-    private readDocx;
-    private readLegacyDoc;
     fetchResource(messageId: string, key: string, kind?: "image" | "file"): Promise<{
         data: Buffer;
         mime: string;
