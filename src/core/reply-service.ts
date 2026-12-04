@@ -26,7 +26,7 @@ import {
   detectReplyStyle,
   enforceReplyLength,
 } from "./reply-style.js";
-import { sha256, toErrorMessage, truncate, truncateMiddle } from "./util.js";
+import { sha256, stripModelReasoning, toErrorMessage, truncate, truncateMiddle } from "./util.js";
 import type { TaskNotification } from "./task-state-db.js";
 import { inspectUntrusted, securityPromptBlock } from "./security.js";
 
@@ -830,7 +830,7 @@ export class ReplyService {
       images,
       ocrText,
     );
-    return enforceReplyLength(raw, style, this.options.replyOptions);
+    return enforceReplyLength(stripModelReasoning(raw), style, this.options.replyOptions);
   }
 
   private webMode(message: IncomingMessage): "none" | "search" | "fetch" {

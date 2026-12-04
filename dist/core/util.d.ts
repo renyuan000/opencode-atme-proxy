@@ -8,6 +8,7 @@ export declare function sha256(input: string): string;
 export declare function stableUuid(...parts: string[]): string;
 export declare function sleep(ms: number): Promise<void>;
 export declare function expandHome(path: string): string;
+export declare function stripModelReasoning(text: string): string;
 export declare function truncate(text: string, maxChars: number): string;
 export declare function truncateMiddle(text: string, maxChars: number): string;
 export declare function clamp(value: number, min: number, max: number): number;

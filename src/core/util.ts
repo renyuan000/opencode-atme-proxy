@@ -83,6 +83,14 @@ export function expandHome(path: string): string {
   return path;
 }
 
+export function stripModelReasoning(text: string): string {
+  return text
+    .replace(/<thinking>[\s\S]*?<\/thinking>/gi, "")
+    .replace(/<analysis>[\s\S]*?<\/analysis>/gi, "")
+    .replace(/^\s*<thinking>[\s\S]*$/i, "")
+    .trim();
+}
+
 export function truncate(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
   return `${text.slice(0, maxChars)}…`;
