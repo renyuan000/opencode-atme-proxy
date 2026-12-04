@@ -232,6 +232,7 @@ export class ProxyRuntime {
     memberProfiles;
     rollingContext;
     rollingRefreshing = new Set();
+    globalProjectsCache;
     messageRetentionSweepAt = 0;
     messageArchives;
     dmContext;
@@ -5557,6 +5558,34 @@ export class ProxyRuntime {
             });
         }
     }
+    async listOpenCodeProjects() {
+        if (this.globalProjectsCache)
+            return this.globalProjectsCache;
+        try {
+            const resolver = new ProjectResolver({
+                client: this.options.bridge.getClient(),
+                allowlist: [],
+                logger: this.logger.child("global-projects"),
+            });
+            const projects = (await resolver.listProjects())
+                .filter((project) => isActiveProject(project))
+                .map((project) => ({
+                name: project.name ?? project.worktree.split("/").filter(Boolean).pop() ?? project.worktree,
+                path: project.worktree,
+                worktree: project.worktree,
+            }));
+            this.globalProjectsCache = projects;
+            for (const project of projects) {
+                this.readOnlyPermission.push({ permission: "external_directory", pattern: project.worktree, action: "allow" }, { permission: "external_directory", pattern: `${project.worktree}/**`, action: "allow" });
+            }
+            return projects;
+        }
+        catch (error) {
+            this.logger.warn("failed to list OpenCode projects", { error: toErrorMessage(error) });
+            this.globalProjectsCache = [];
+            return [];
+        }
+    }
     isDirectChat(chatId) {
         return this.groupState.all().some((info) => info.chatId === chatId && info.name === "私聊");
     }
@@ -5593,21 +5622,8 @@ export class ProxyRuntime {
         }
         if (this.config.project.worktree)
             add(this.config.project.worktree);
-        try {
-            const resolver = new ProjectResolver({
-                client: this.options.bridge.getClient(),
-                allowlist: [],
-                logger: this.logger.child("dm-projects"),
-            });
-            for (const project of await resolver.listProjects()) {
-                if (isActiveProject(project))
-                    add(project.worktree, project.name);
-            }
-        }
-        catch (error) {
-            this.logger.warn("failed to load OpenCode projects for DM workspace", {
-                error: toErrorMessage(error),
-            });
+        for (const project of await this.listOpenCodeProjects()) {
+            add(project.worktree, project.name);
         }
         const workspaceProjects = [...projects.values()];
         const worktree = this.config.project.worktree ??
@@ -5695,6 +5711,7 @@ export class ProxyRuntime {
             const docs = configuredDocs.length > 0
                 ? configuredDocs.map((doc) => resolve(isAbsolute(doc) ? doc : join(root, doc)))
                 : await this.discoverWorkspaceDocs(root);
+            const global = await this.listOpenCodeProjects();
             return {
                 worktree: root,
                 workspace: true,
@@ -5703,8 +5720,9 @@ export class ProxyRuntime {
                 workspaceDocs: docs,
                 coreProjects: projects.map((project) => project.path),
                 writableProjects: projects.map((project) => project.path),
+                referenceProjects: global.map((project) => project.worktree),
                 resolved: true,
-                reason: "group workspace config",
+                reason: "group workspace config + OpenCode projects",
             };
         }
         const groupProject = groupConfig?.project;
@@ -5722,23 +5740,26 @@ export class ProxyRuntime {
                     reason: "group project not configured",
                 };
             }
+            const global = await this.listOpenCodeProjects();
             return {
                 worktree: primary[0],
                 secondaryWorktrees: [...(groupProject.reference ?? []), ...(groupProject.secondary ?? [])],
                 coreProjects: [...primary.slice(1), ...(groupProject.core ?? [])],
                 writableProjects: [...primary, ...(groupProject.core ?? [])],
-                referenceProjects: [...(groupProject.reference ?? []), ...(groupProject.secondary ?? [])],
+                referenceProjects: [...new Set([...(groupProject.reference ?? []), ...(groupProject.secondary ?? []), ...global.map((project) => project.worktree)])],
                 resolved: true,
-                reason: "group project config",
+                reason: "group project config + OpenCode projects",
             };
         }
         const bound = this.projectStore.get(chatId);
         if (bound) {
+            const global = await this.listOpenCodeProjects();
             return {
                 worktree: bound.worktree,
                 projectId: bound.projectId,
+                referenceProjects: global.map((project) => project.worktree),
                 resolved: true,
-                reason: `chat bound: ${bound.reason}`,
+                reason: `chat bound: ${bound.reason} + OpenCode projects`,
             };
         }
         const cached = this.projectCache.get(chatId);
