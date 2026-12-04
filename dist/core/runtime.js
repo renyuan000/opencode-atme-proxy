@@ -3565,7 +3565,14 @@ export class ProxyRuntime {
             ],
             ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
             ...(item.threadId ? { threadId: item.threadId } : {}),
-            ...(item.attachments ? { attachments: item.attachments } : {}),
+            ...(item.attachments
+                ? {
+                    attachments: item.attachments.map((attachment) => ({
+                        ...attachment,
+                        messageId: attachment.messageId ?? item.messageId,
+                    })),
+                }
+                : {}),
             createdAt: item.at,
             rawType: "text",
         });
@@ -3944,7 +3951,14 @@ export class ProxyRuntime {
             ],
             ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
             ...(item.threadId ? { threadId: item.threadId } : {}),
-            ...(item.attachments ? { attachments: item.attachments } : {}),
+            ...(item.attachments
+                ? {
+                    attachments: item.attachments.map((attachment) => ({
+                        ...attachment,
+                        messageId: attachment.messageId ?? item.messageId,
+                    })),
+                }
+                : {}),
             createdAt: item.at,
             rawType: "text",
         });

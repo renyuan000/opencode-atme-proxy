@@ -1163,7 +1163,11 @@ export class ReplyService {
     for (const attachment of attachments) {
       if (attachment.kind !== "file" || !attachment.key) continue;
       try {
-        const resource = await platform.fetchResource(messageId, attachment.key, "file");
+        const resource = await platform.fetchResource(
+          attachment.messageId ?? messageId,
+          attachment.key,
+          "file",
+        );
         if (resource.data.length > 8 * 1024 * 1024) continue;
         const text = await extractDocumentText(resource.data, resource.mime, attachment.name);
         if (text) loaded.push(`${attachment.name ? `${attachment.name}\n` : ""}${text.slice(0, 8_000)}`);
@@ -1217,7 +1221,11 @@ export class ReplyService {
     const resources: ImageResource[] = [];
     for (const item of candidates) {
       try {
-        const resource = await platform.fetchResource(message.messageId, item.key!, "image");
+        const resource = await platform.fetchResource(
+          item.messageId ?? message.messageId,
+          item.key!,
+          "image",
+        );
         if (resource.data.length > 3 * 1024 * 1024) continue;
         resources.push({
           mime: resource.mime,

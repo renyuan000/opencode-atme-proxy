@@ -4,8 +4,11 @@ export function mergeBurst(base, followups) {
     if (followups.length === 0)
         return base;
     const attachments = [
-        ...(base.attachments ?? []),
-        ...followups.flatMap((item) => item.attachments ?? []),
+        ...(base.attachments ?? []).map((item) => ({ ...item, messageId: item.messageId ?? base.messageId })),
+        ...followups.flatMap((item) => (item.attachments ?? []).map((attachment) => ({
+            ...attachment,
+            messageId: attachment.messageId ?? item.messageId,
+        }))),
     ];
     const messageIds = [
         ...new Set([
