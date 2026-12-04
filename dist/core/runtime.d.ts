@@ -80,6 +80,7 @@ export declare class ProxyRuntime {
     private readonly memberProfiles;
     private readonly memberProfileService;
     private readonly groupKnowledgeService;
+    private readonly workspaceAdmin;
     private readonly rollingContext;
     private readonly rollingRefreshing;
     private globalProjectsCache?;
@@ -181,10 +182,6 @@ export declare class ProxyRuntime {
     private purgeTaskIds;
     private handlePermissionReply;
     private handleTaskAdminIntent;
-    private diagnoseProject;
-    private manageWorkspace;
-    private describeWorkspace;
-    private persistGroupWorkspace;
     private handleOwnerCommand;
     private notifyBlockedDirect;
     private handleDraftCorrection;
