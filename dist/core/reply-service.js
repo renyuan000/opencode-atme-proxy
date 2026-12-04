@@ -768,7 +768,8 @@ export class ReplyService {
             url: `data:${item.mime};base64,${item.data.toString("base64")}`,
             ...(item.name ? { filename: item.name } : {}),
         }));
-        const shouldOcr = !this.hasMeaningfulText(message.text);
+        const shouldOcr = currentResources.length > 0 &&
+            (!this.hasMeaningfulText(message.text) || message.text.trim().length < 80);
         const currentOcr = shouldOcr && currentResources.length > 0
             ? await this.loadImageText(message, currentResources)
             : undefined;
