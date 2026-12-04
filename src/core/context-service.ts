@@ -155,6 +155,18 @@ export class ContextService {
   async layeredContext(message: IncomingMessage): Promise<string> {
     if (!this.options.config.context.enabled) return "";
     const blocks: string[] = [];
+    if (message.chat.kind === "direct") {
+      const groups = this.options.config.platforms.feishu.groups
+        .filter((group) => group.enabled)
+        .map((group) => {
+          const profile = this.options.groupProfileFor?.(group.chatId);
+          const direction = profile?.currentDirection || profile?.initialDirection || profile?.product;
+          return `- ${group.name ?? group.chatId}（${group.chatId}）${direction ? `：${direction}` : ""}`;
+        });
+      if (groups.length > 0) {
+        blocks.push(["可用产品群：", ...groups].join("\n"));
+      }
+    }
     const group = this.options.groupProfileFor?.(message.chat.id);
     if (group) {
       const backbone = [
