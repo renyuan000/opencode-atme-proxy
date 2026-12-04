@@ -6,6 +6,12 @@ import { ocrImage } from "./ocr.js";
 import { buildStyleInstruction, detectReplyDepth, detectReplyStyle, enforceReplyLength, } from "./reply-style.js";
 import { sha256, toErrorMessage, truncate, truncateMiddle } from "./util.js";
 import { inspectUntrusted, securityPromptBlock } from "./security.js";
+function isUnusableReplyDraft(text) {
+    const value = text.trim();
+    if (!value)
+        return true;
+    return /(Manifest|Question:|cannot be read|no OCR|I can't|I cannot|But maybe|So I|Let me|I need to ask|The current repo)/i.test(value);
+}
 export class ReplyService {
     options;
     visionCache = new Map();
@@ -162,6 +168,10 @@ export class ReplyService {
                     error: toErrorMessage(error),
                 });
             }
+        }
+        if (draft && isUnusableReplyDraft(draft)) {
+            this.options.logger.warn("unusable reply draft replaced", { taskId: task.id });
+            draft = "这条消息里的图片或内容我没有读出有效信息。请补充关键文字或明确问题，我再回答。";
         }
         const planHash = sha256(`${task.id}:${message.messageId}:${style}:${draft}`).slice(0, 16);
         const rawChatName = message.chat.name;
@@ -607,6 +617,7 @@ export class ReplyService {
             "普通同事对话可以简短回应；拒绝或纠正时也保持中性，不评价对方智商、能力或人格。",
             "如果只是代答，先给结论；只有对方需要行动时才给下一步，否则不要补。",
             "引用文件行号前必须实际读取；未读取就不要写行号，只写文件/表名。",
+            "不要输出分析过程、Manifest、内部英文推理或“Question:”式草稿；只输出最终中文回复。",
             "如果当前消息是“哪个/这个/那个”等短指代，先在被回复消息和上下文中找对应项；能找到就直接回答，不要反问。",
             "先自查：能从上下文、记忆、任务或仓库确认的，不要提问。",
             "涉及表名、接口、字段、配置时，先在仓库中检索确认，不要凭印象猜。",
@@ -768,8 +779,7 @@ export class ReplyService {
             url: `data:${item.mime};base64,${item.data.toString("base64")}`,
             ...(item.name ? { filename: item.name } : {}),
         }));
-        const shouldOcr = currentResources.length > 0 &&
-            (!this.hasMeaningfulText(message.text) || message.text.trim().length < 80);
+        const shouldOcr = currentResources.length > 0;
         const currentOcr = shouldOcr && currentResources.length > 0
             ? await this.loadImageText(message, currentResources)
             : undefined;

@@ -3119,6 +3119,74 @@ export class ProxyRuntime {
         if (sent)
             await this.markProcessed(message);
     }
+    async handleDraftCorrection(message) {
+        if (!/(重新|再生成|重写|重做|重生成|没有价值|没价值|没意义|无意义|英文|垃圾|不对|不行|看不清|读不了|OCR)/i.test(message.text)) {
+            return false;
+        }
+        const entries = this.pending
+            .snapshot()
+            .filter(([key, card]) => key.endsWith(":reply") && card.mode === "reply")
+            .sort((a, b) => b[1].createdAt - a[1].createdAt);
+        const entry = entries[0];
+        if (!entry)
+            return false;
+        const [key, pending] = entry;
+        if (!pending.sourceMessageId || !pending.chatId)
+            return false;
+        const source = this.chatContext.find(`feishu:${pending.chatId}`, [pending.sourceMessageId])[0];
+        let original;
+        if (source) {
+            original = {
+                platform: pending.platform,
+                messageId: source.messageId,
+                chat: { id: pending.chatId, kind: "group" },
+                sender: {
+                    platform: pending.platform,
+                    id: source.senderId,
+                    ...(source.senderName ? { displayName: source.senderName } : {}),
+                },
+                senderType: "user",
+                text: source.text,
+                mentions: [],
+                ...(source.attachments ? { attachments: source.attachments } : {}),
+                createdAt: source.at,
+                rawType: "text",
+            };
+        }
+        if (!original && this.options.platform.fetchMessage) {
+            original = await this.options.platform.fetchMessage(pending.sourceMessageId);
+        }
+        if (!original)
+            return false;
+        try {
+            const draft = await this.replyService.draft(original, pending.style ?? this.replyOptions.defaultStyle, new AbortController().signal, "answer");
+            if (!draft.trim())
+                return false;
+            const planHash = sha256(`${pending.taskId}:${pending.sourceMessageId}:${draft}`).slice(0, 16);
+            const view = pending.view
+                ? { ...pending.view, draft, planHash }
+                : pending.view;
+            const updated = { ...pending, draft, planHash, ...(view ? { view } : {}) };
+            this.pending.set(key, updated);
+            await this.pending.flush();
+            if (pending.messageId && this.options.platform.updateMessage && view) {
+                const rendered = this.options.platform.renderApproval?.(view);
+                if (rendered?.kind === "card") {
+                    await this.options.platform.updateMessage(pending.messageId, rendered);
+                }
+            }
+            await this.safeReply(message, `已重新生成代答草稿，请查看审批卡。\n原始消息：${original.messageId}`);
+            return true;
+        }
+        catch (error) {
+            this.logger.warn("draft correction failed", {
+                taskId: pending.taskId,
+                error: toErrorMessage(error),
+            });
+            await this.safeReply(message, `重新生成草稿失败：${toErrorMessage(error)}`);
+            return true;
+        }
+    }
     async handleFileListRequest(message) {
         if (!/(文件列表|文档列表|群文件|群文档|列出.{0,30}(文件|文档)|查.{0,30}(文件|文档).{0,20}(列表|清单)|有哪些.{0,20}(文件|文档))/.test(message.text)) {
             return false;
@@ -3640,6 +3708,10 @@ export class ProxyRuntime {
             if (ownerId && this.config.directChat.notifyBlocked !== false) {
                 await this.notifyBlockedDirect(message);
             }
+            return;
+        }
+        if (await this.handleDraftCorrection(message)) {
+            await this.markProcessed(message);
             return;
         }
         if (await this.handleFileListRequest(message)) {
