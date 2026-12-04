@@ -188,6 +188,7 @@ export declare class ProxyRuntime {
     private persistGroupWorkspace;
     private handleOwnerCommand;
     private notifyBlockedDirect;
+    private handleFileListRequest;
     private findActiveDmTask;
     private shouldContinueDmAnchor;
     private findActiveTaskForGroup;

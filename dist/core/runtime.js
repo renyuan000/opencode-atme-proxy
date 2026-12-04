@@ -3111,6 +3111,47 @@ export class ProxyRuntime {
         if (sent)
             await this.markProcessed(message);
     }
+    async handleFileListRequest(message) {
+        if (!/(文件列表|文档列表|群文件|群文档|列出.{0,30}(文件|文档)|查.{0,30}(文件|文档).{0,20}(列表|清单)|有哪些.{0,20}(文件|文档))/.test(message.text)) {
+            return false;
+        }
+        const groups = this.config.platforms.feishu.groups.filter((group) => group.enabled);
+        const mentioned = groups.filter((group) => group.name && message.text.includes(group.name));
+        const targets = mentioned.length > 0 ? mentioned : groups;
+        const sections = [];
+        for (const group of targets) {
+            const messages = this.messageArchives.forChat(group.chatId).recent(group.chatId, 1000);
+            const online = new Map();
+            const files = new Map();
+            for (const item of messages) {
+                const at = formatLocalTime(item.at);
+                const sender = item.senderName ?? item.senderId;
+                for (const match of item.text.matchAll(/https?:\/\/[^\s<>"'）)，。；]+/g)) {
+                    const url = match[0].replace(/[),.;，。；]+$/, "");
+                    if (!/\/(wiki|docx|docs|sheets)\//.test(url) || online.has(url))
+                        continue;
+                    online.set(url, `- ${at} ${sender}：${url}`);
+                }
+                for (const attachment of item.attachments ?? []) {
+                    if (attachment.kind !== "file")
+                        continue;
+                    const key = attachment.key ?? attachment.name ?? "";
+                    if (!key || files.has(key))
+                        continue;
+                    files.set(key, `- ${at} ${sender}：${attachment.name ?? "未命名文件"}${attachment.size ? `（${attachment.size} bytes）` : ""}`);
+                }
+            }
+            sections.push([
+                `【${group.name ?? group.chatId}】`,
+                `在线文档（${online.size}）：`,
+                ...(online.size > 0 ? [...online.values()] : ["- 无"]),
+                `非在线文件（${files.size}）：`,
+                ...(files.size > 0 ? [...files.values()] : ["- 无"]),
+            ].join("\n"));
+        }
+        await this.safeReply(message, sections.join("\n\n") || "当前没有可列出的群文件记录。");
+        return true;
+    }
     async findActiveDmTask(message) {
         const group = this.findGroupMentionedIn(message.text);
         if (group)
@@ -3591,6 +3632,10 @@ export class ProxyRuntime {
             if (ownerId && this.config.directChat.notifyBlocked !== false) {
                 await this.notifyBlockedDirect(message);
             }
+            return;
+        }
+        if (await this.handleFileListRequest(message)) {
+            await this.markProcessed(message);
             return;
         }
         const dedupKey = `${message.platform}:${message.messageId}`;
