@@ -2530,8 +2530,13 @@ export class ProxyRuntime {
         }
     }
     async sweepMessageRetention() {
-        const retention = this.config.messageRetention;
-        if (!retention?.enabled)
+        const retention = this.config.messageRetention ?? {
+            enabled: true,
+            days: 180,
+            sweepHours: 24,
+            keepTaskReferenced: true,
+        };
+        if (!retention.enabled)
             return;
         const now = Date.now();
         if (now - this.messageRetentionSweepAt < retention.sweepHours * 3600_000)
