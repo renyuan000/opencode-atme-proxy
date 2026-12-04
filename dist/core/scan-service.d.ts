@@ -68,12 +68,6 @@ export declare class ScanService {
     private resolveSenderLabel;
     private isImageOnly;
     private rememberImageContext;
-    private otherMentionIds;
-    private ownerMentionActive;
-    private addressedContextGroups;
-    private addressedContextForRealtime;
-    private rememberAddressedContext;
-    private isAddressedToOthers;
     private hasMedia;
     private queueMediaApproval;
     private appendContextForScan;

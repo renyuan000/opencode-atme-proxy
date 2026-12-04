@@ -402,16 +402,7 @@ export class ProxyRuntime {
             memberProfileFor: (chatId, userId) => this.memberProfiles.forChat(chatId).get(userId),
             membersFor: (chatId) => this.memberProfiles.forChat(chatId).list(),
             instructionSearch: (text) => this.instructionIndex.search(text),
-            rollingContextFor: (chatId) => {
-                const current = this.rollingContext.forChat(chatId).get();
-                if (!current)
-                    return undefined;
-                return [
-                    current.summary,
-                    ...(current.decisions.length > 0 ? [`决策：${current.decisions.join("；")}`] : []),
-                    ...(current.openItems.length > 0 ? [`未完成：${current.openItems.join("；")}`] : []),
-                ].join("\n");
-            },
+            rollingContextFor: (chatId) => this.rollingSummaryFor(chatId),
         });
         this.dispatcher = new ConcurrentDispatcher({
             concurrency: this.config.concurrency.global,
@@ -922,7 +913,7 @@ export class ProxyRuntime {
                         ? [...(project.reference ?? []), ...(project.secondary ?? [])]
                         : [],
                     ...(responsibility ? { responsibility } : {}),
-                    groupSummary: this.contextService.summaryText("feishu", chatId),
+                    groupSummary: this.rollingSummaryFor(chatId) ?? "",
                     members: this.memberProfiles
                         .forChat(chatId)
                         .list()
@@ -1045,6 +1036,16 @@ export class ProxyRuntime {
             sendOwnerNotification: (view) => this.sendOwnerNotification(view),
             chatLabelFor: (chatId) => this.notificationService.fetchChatName(chatId),
         });
+    }
+    rollingSummaryFor(chatId) {
+        const current = this.rollingContext.forChat(chatId).get();
+        if (!current)
+            return undefined;
+        return [
+            current.summary,
+            ...(current.decisions.length > 0 ? [`决策：${current.decisions.join("；")}`] : []),
+            ...(current.openItems.length > 0 ? [`未完成：${current.openItems.join("；")}`] : []),
+        ].join("\n");
     }
     conversationIdFor(platform, chatId, kind) {
         return conversationKey(conversationRefForChat(platform, chatId, kind, platform === "feishu" ? this.config.platforms.feishu.appId : undefined));

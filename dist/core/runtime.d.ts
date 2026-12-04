@@ -109,6 +109,7 @@ export declare class ProxyRuntime {
     private readonly background;
     private readonly projectCache;
     constructor(options: RuntimeOptions);
+    private rollingSummaryFor;
     private conversationIdFor;
     private ensureGroupWorkspace;
     private jobStore;
