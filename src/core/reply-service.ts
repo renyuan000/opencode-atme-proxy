@@ -635,9 +635,12 @@ export class ReplyService {
     const ownerContext = wantsOwnerOverview
       ? (await this.options.ownerOverview?.(message) ?? "")
       : "";
+    const documentHistory = this.options.config.context.enabled
+      ? this.options.chatContext.recent(`${message.platform}:${message.chat.id}`, 80)
+      : [];
     const linkedDocuments = await this.loadLinkedDocuments(message, [
       ...quoteBlock,
-      ...recent.map((item) => item.text),
+      ...documentHistory.map((item) => item.text),
     ]);
     const sourceCandidates = this.options.contextService.sourceCandidates(
       [message.text, ...linkedDocuments, documentText ?? ""].join("\n"),
