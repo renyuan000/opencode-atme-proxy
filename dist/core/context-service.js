@@ -23,6 +23,61 @@ export class ContextService {
     summaryText(_platform, _chatId) {
         return "";
     }
+    sourceCandidates(text, currentChatId) {
+        const haystack = text.toLowerCase();
+        if (!haystack.trim())
+            return { groups: [], projects: [] };
+        const groups = this.options.config.platforms.feishu.groups
+            .filter((group) => group.enabled)
+            .map((group) => {
+            const profile = this.options.groupProfileFor?.(group.chatId);
+            const terms = [
+                group.name,
+                group.responsibility?.summary,
+                ...(group.responsibility?.owns ?? []),
+                ...(group.responsibility?.dependsOn ?? []),
+                profile?.product,
+                profile?.summary,
+                ...(profile?.features ?? []),
+                profile?.ownerDirection,
+                ...(profile?.ownerKeywords ?? []),
+                ...(group.project?.primary ?? []),
+                ...(group.project?.core ?? []),
+                ...(group.project?.reference ?? []),
+                ...(group.project?.secondary ?? []),
+            ]
+                .filter((value) => typeof value === "string" && value.trim().length >= 2)
+                .map((value) => value.toLowerCase());
+            let score = 0;
+            const evidence = new Set();
+            for (const term of terms) {
+                if (term === group.chatId.toLowerCase())
+                    continue;
+                if (haystack.includes(term)) {
+                    score += term.length >= 4 ? 3 : 1;
+                    evidence.add(term);
+                }
+            }
+            return {
+                chatId: group.chatId,
+                name: group.name ?? profile?.product ?? group.chatId,
+                score,
+                evidence: [...evidence].slice(0, 6),
+            };
+        })
+            .filter((candidate) => candidate.score > 0)
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 3)
+            .filter((candidate) => candidate.chatId !== currentChatId || candidate.score >= 3);
+        const projects = [
+            ...this.options.config.repos.map((repo) => repo.id),
+            ...this.options.config.repos.map((repo) => repo.path.split("/").filter(Boolean).pop() ?? ""),
+        ]
+            .filter((value) => value.length >= 3)
+            .filter((value) => haystack.includes(value.toLowerCase()))
+            .slice(0, 5);
+        return { groups, projects: [...new Set(projects)] };
+    }
     async layeredContext(message) {
         if (!this.options.config.context.enabled)
             return "";

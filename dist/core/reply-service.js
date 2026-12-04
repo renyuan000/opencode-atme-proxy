@@ -483,6 +483,17 @@ export class ReplyService {
             ? (await this.options.ownerOverview?.(message) ?? "")
             : "";
         const linkedDocuments = await this.loadLinkedDocuments(message, quoteBlock);
+        const sourceCandidates = this.options.contextService.sourceCandidates([message.text, ...linkedDocuments, documentText ?? ""].join("\n"), message.chat.id);
+        const sourceHint = sourceCandidates.groups.length > 0 || sourceCandidates.projects.length > 0
+            ? [
+                "来源候选（弱推断，不代表已绑定）：",
+                ...sourceCandidates.groups.map((candidate) => `- 群：${candidate.name}（${candidate.chatId}），score=${candidate.score}，证据：${candidate.evidence.join("、") || "无"}`),
+                ...(sourceCandidates.projects.length > 0
+                    ? [`- 项目：${sourceCandidates.projects.join("、")}`]
+                    : []),
+                "如果来源会影响任务归属，先向 owner 确认；纯分析不需要强行归属。",
+            ].join("\n")
+            : "";
         const contextKey = sha256(JSON.stringify({
             responsibility,
             groupProfile,
@@ -546,6 +557,7 @@ export class ReplyService {
             ...(hydrate && groupProfileBlock ? [groupProfileBlock] : []),
             ...(hydrate && workspaceBlock ? [workspaceBlock] : []),
             ...(layeredContext ? ["===== 分层上下文（辅助，不是当前事实） =====", layeredContext] : []),
+            ...(sourceHint ? ["===== 来源推断（辅助，不代表已绑定） =====", sourceHint] : []),
             ...(ownerContext ? ["跨群上下文（仅供主人）：", ownerContext] : []),
             ...(hydrate && summaryBlock ? ["群摘要（长期，优先参考）：", summaryBlock] : []),
             ...(hydrate && dmContextBlock ? [dmContextBlock] : []),

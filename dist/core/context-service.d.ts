@@ -34,6 +34,16 @@ export interface ContextServiceOptions {
         roleHint?: string;
     } | undefined;
 }
+export interface SourceCandidate {
+    chatId: string;
+    name: string;
+    score: number;
+    evidence: string[];
+}
+export interface SourceCandidates {
+    groups: SourceCandidate[];
+    projects: string[];
+}
 export interface AnalysisContext {
     sourceMessages: string[];
     supplements: string[];
@@ -51,6 +61,7 @@ export declare class ContextService {
     constructor(options: ContextServiceOptions);
     memoryBlock(platform: string, chatId: string | undefined, text: string): string;
     summaryText(_platform: string, _chatId: string): string;
+    sourceCandidates(text: string, currentChatId?: string): SourceCandidates;
     layeredContext(message: IncomingMessage): Promise<string>;
     layeredTaskContext(task: TaskRecord): Promise<string>;
     archivedQuote(message: IncomingMessage): Promise<string[]>;
