@@ -873,14 +873,22 @@ export class ScanService {
       current = item.replyToMessageId;
       depth += 1;
     }
-    if (message.threadId) {
-      return messages.some(
+    if (
+      message.threadId &&
+      messages.some(
         (item) =>
           item.threadId === message.threadId &&
           (item.mentionMe || item.mentionBot),
-      );
+      )
+    ) {
+      return true;
     }
-    return false;
+    const ownerId = this.options.ownerOpenId();
+    if (!ownerId) return false;
+    const cutoff = message.createdAt - 15 * 60_000;
+    return messages.some(
+      (item) => item.senderId === ownerId && item.at >= cutoff,
+    );
   }
 
   private addressedContextGroups(
