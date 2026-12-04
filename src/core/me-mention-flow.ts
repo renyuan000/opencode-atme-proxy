@@ -5,7 +5,7 @@ import type { Logger } from "./logger.js";
 import type { ReplyService } from "./reply-service.js";
 import type { TaskService } from "./task-service.js";
 import type { TaskStore } from "./task-store.js";
-import type { IncomingMessage, TaskRecord } from "./types.js";
+import type { Classification, IncomingMessage, TaskRecord } from "./types.js";
 import { detectReplyDepth, detectReplyStyle } from "./reply-style.js";
 import { toErrorMessage, truncate } from "./util.js";
 import { isFastReplyEligible } from "./fast-reply.js";

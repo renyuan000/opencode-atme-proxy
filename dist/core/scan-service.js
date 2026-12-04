@@ -384,7 +384,7 @@ export class ScanService {
             return;
         }
         const addressed = this.addressedContextForRealtime(enriched);
-        if (addressed) {
+        if (addressed && !this.ownerMentionActive(enriched)) {
             this.options.logger.info("skipped message in addressed context", {
                 messageId: message.messageId,
                 chatId: message.chat.id,
@@ -446,7 +446,7 @@ export class ScanService {
                 continue;
             }
             const context = addressedGroups.get(message.messageId);
-            if (context) {
+            if (context && !this.ownerMentionActive(message)) {
                 this.options.logger.info("skipped message in addressed context", {
                     messageId: message.messageId,
                     chatId: message.chat.id,
@@ -780,6 +780,20 @@ export class ScanService {
         return message.mentions
             .map((mention) => mention.id)
             .filter((id) => id && id !== ownerId && id !== botId);
+    }
+    ownerMentionActive(message) {
+        const key = `${message.platform}:${message.chat.id}`;
+        const recent = this.options.chatContext.recent(key, 80, message.messageId);
+        const cutoff = message.createdAt - 30 * 60_000;
+        return recent.some((item) => {
+            if (!(item.mentionMe || item.mentionBot))
+                return false;
+            if (item.messageId === message.replyToMessageId)
+                return true;
+            if (item.threadId && item.threadId === message.threadId)
+                return true;
+            return item.at >= cutoff;
+        });
     }
     addressedContextGroups(messages) {
         const result = new Map();

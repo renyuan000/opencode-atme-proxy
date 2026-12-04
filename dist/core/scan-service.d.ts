@@ -69,6 +69,7 @@ export declare class ScanService {
     private isImageOnly;
     private rememberImageContext;
     private otherMentionIds;
+    private ownerMentionActive;
     private addressedContextGroups;
     private addressedContextForRealtime;
     private rememberAddressedContext;
