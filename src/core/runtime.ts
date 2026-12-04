@@ -40,7 +40,7 @@ import type { PendingCard } from "./pending-store.js";
 import { PendingStore } from "./pending-store.js";
 import { TokenBucket } from "./rate-limit.js";
 import { GitExecutor } from "./executor.js";
-import { ProjectResolver, candidateLogFields } from "./project-resolver.js";
+import { ProjectResolver, candidateLogFields, isActiveProject } from "./project-resolver.js";
 import { prefilterMessage } from "./prefilter.js";
 import { dangerousBashRules, protectedProjectRules, protectedSourceRules } from "./safety.js";
 import { OpenCodeLlmClient } from "./opencode-llm.js";
@@ -6089,7 +6089,7 @@ export class ProxyRuntime {
     return this.groupState.all().some((info) => info.chatId === chatId && info.name === "私聊");
   }
 
-  private resolveDmWorkspace(chatId: string): {
+  private async resolveDmWorkspace(chatId: string): Promise<{
     worktree: string;
     coreProjects: string[];
     writableProjects: string[];
@@ -6100,7 +6100,7 @@ export class ProxyRuntime {
     workspace: boolean;
     resolved: boolean;
     reason: string;
-  } {
+  }> {
     const projects = new Map<string, WorkspaceProjectInfo>();
     const add = (path: string, name?: string) => {
       if (!path) return;
@@ -6134,6 +6134,20 @@ export class ProxyRuntime {
       }
     }
     if (this.config.project.worktree) add(this.config.project.worktree);
+    try {
+      const resolver = new ProjectResolver({
+        client: this.options.bridge.getClient(),
+        allowlist: [],
+        logger: this.logger.child("dm-projects"),
+      });
+      for (const project of await resolver.listProjects()) {
+        if (isActiveProject(project)) add(project.worktree, project.name);
+      }
+    } catch (error) {
+      this.logger.warn("failed to load OpenCode projects for DM workspace", {
+        error: toErrorMessage(error),
+      });
+    }
     const workspaceProjects = [...projects.values()];
     const worktree =
       this.config.project.worktree ??
@@ -6206,7 +6220,7 @@ export class ProxyRuntime {
       (group) => group.chatId === chatId,
     );
     if (!groupConfig && this.isDirectChat(chatId)) {
-      return this.resolveDmWorkspace(chatId);
+      return await this.resolveDmWorkspace(chatId);
     }
     const workspaceConfig = groupConfig?.workspace;
     if (workspaceConfig) {

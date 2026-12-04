@@ -30,7 +30,7 @@ export declare class ProjectResolver {
     resolveWorktree(): Promise<string | undefined>;
     private maxAgeDays;
     private isAllowed;
-    private listProjects;
+    listProjects(): Promise<ProjectCandidate[]>;
     private scoreByRecentSessions;
 }
 export declare function isActiveProject(project: ProjectCandidate): boolean;

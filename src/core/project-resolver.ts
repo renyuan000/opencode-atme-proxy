@@ -117,7 +117,7 @@ export class ProjectResolver {
     });
   }
 
-  private async listProjects(): Promise<ProjectCandidate[]> {
+  async listProjects(): Promise<ProjectCandidate[]> {
     try {
       const result = await this.options.client.project.list({});
       if (result.error || !result.data) {
