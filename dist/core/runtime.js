@@ -3169,6 +3169,16 @@ export class ProxyRuntime {
         const replyTo = message.replyToMessageId;
         const explicitGroup = this.findGroupMentionedIn(message.text);
         const explicitTaskId = this.taskIdsFrom(message.text)[0];
+        if (message.chat.kind === "direct" &&
+            !replyTo &&
+            !explicitGroup &&
+            !explicitTaskId &&
+            ((message.attachments?.length ?? 0) > 0 || /https?:\/\//i.test(message.text))) {
+            this.logger.info("fresh direct document request; not binding to active task", {
+                messageId: message.messageId,
+            });
+            return false;
+        }
         let activeTask = !replyTo ? await this.findActiveDmTask(message) : undefined;
         if (!replyTo && !explicitGroup && !explicitTaskId && activeTask) {
             const ownerId = this.ownerOpenId();
