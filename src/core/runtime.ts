@@ -102,6 +102,7 @@ import { ScopedMemberProfiles } from "./member-profile.js";
 import { MemberProfileService } from "./member-profile-service.js";
 import { GroupKnowledgeService } from "./group-knowledge-service.js";
 import { WorkspaceAdminService } from "./workspace-admin-service.js";
+import { OwnerTaskAdminService } from "./owner-task-admin-service.js";
 import { ScopedRollingContext } from "./rolling-context.js";
 import { ProjectInstructionIndex } from "./project-instruction-index.js";
 import { ScopedMessageArchives } from "./message-archive.js";
@@ -349,6 +350,7 @@ export class ProxyRuntime {
   private readonly memberProfileService: MemberProfileService;
   private readonly groupKnowledgeService: GroupKnowledgeService;
   private readonly workspaceAdmin: WorkspaceAdminService;
+  private readonly ownerTaskAdmin: OwnerTaskAdminService;
   private readonly rollingContext: ScopedRollingContext;
   private readonly rollingRefreshing = new Set<string>();
   private globalProjectsCache?: Array<{ name: string; path: string; worktree: string }>;
@@ -664,6 +666,23 @@ export class ProxyRuntime {
       detailMaxChars: this.config.reply.detailMaxChars,
       detailTriggers: this.config.reply.detailTriggers,
     };
+    this.ownerTaskAdmin = new OwnerTaskAdminService({
+      config: this.config,
+      tasks: this.tasks as unknown as TaskStore,
+      pending: this.pending as unknown as PendingStore,
+      taskLinks: this.taskLinks as unknown as ScopedTaskLinks,
+      taskEvents: this.taskEvents as unknown as ScopedTaskEvents,
+      sessions: this.sessions as unknown as ScopedSessions,
+      sessionManager: this.sessionManager,
+      bridge: this.options.bridge,
+      audit: this.audit as unknown as AuditLog,
+      logger: this.logger.child("owner-task-admin"),
+      ownerOpenId: () => this.ownerOpenId(),
+      matchGroups: (key) => this.matchGroups(key),
+      analyzeTask: (task) => this.analyzeTask(task),
+      track: (promise) => this.track(promise),
+      forgetTask: (chatId, taskId) => this.tasks.forgetTask(chatId, taskId),
+    });
     this.ownerCommandService = new OwnerCommandService({
       pending: this.pending as unknown as PendingStore,
       tasks: this.tasks as unknown as TaskStore,
@@ -680,14 +699,14 @@ export class ProxyRuntime {
       setGroupResponsibility: (arg) => this.setGroupResponsibility(arg),
       manageWorkspace: (arg) => this.workspaceAdmin.manageWorkspace(arg),
       diagnoseProject: (arg) => this.workspaceAdmin.diagnoseProject(arg),
-      listTasks: (arg) => this.listTasks(arg),
-      reanalyzeTasks: (arg) => this.reanalyzeTasks(arg),
-      archiveTasks: (arg) => this.archiveTasks(arg),
-      purgeTasks: (arg) => this.purgeTasks(arg),
-      cancelTasks: (arg) => this.cancelTasks(arg),
-      restoreTask: (arg) => this.restoreTask(arg),
-      taskSessions: (arg) => this.taskSessions(arg),
-      listSessions: (arg) => this.listSessions(arg),
+      listTasks: (arg) => this.ownerTaskAdmin.listTasks(arg),
+      reanalyzeTasks: (arg) => this.ownerTaskAdmin.reanalyzeTasks(arg),
+      archiveTasks: (arg) => this.ownerTaskAdmin.archiveTasks(arg),
+      purgeTasks: (arg) => this.ownerTaskAdmin.purgeTasks(arg),
+      cancelTasks: (arg) => this.ownerTaskAdmin.cancelTasks(arg),
+      restoreTask: (arg) => this.ownerTaskAdmin.restoreTask(arg),
+      taskSessions: (arg) => this.ownerTaskAdmin.taskSessions(arg),
+      listSessions: (arg) => this.ownerTaskAdmin.listSessions(arg),
       allowPermission: (arg) => this.permissionBridge.reply(arg, "once"),
       denyPermission: (arg) => this.permissionBridge.reply(arg, "reject"),
       setOwnerFocus: (arg, kind) => this.setOwnerFocus(arg, kind),
@@ -2209,7 +2228,7 @@ export class ProxyRuntime {
     const task = await this.tasks.get(taskId);
     if (!task) return `找不到任务：${taskId}`;
     if (task.state === "analyzing") {
-      await this.cancelTasks(task.id);
+      await this.ownerTaskAdmin.cancelTasks(task.id);
       const latest = (await this.tasks.get(task.id)) ?? task;
       latest.state = "analyzing";
       latest.archivedAt = undefined;
@@ -2465,255 +2484,6 @@ export class ProxyRuntime {
     }
   }
 
-  private taskGroupFromKey(key: string): AppConfig["platforms"]["feishu"]["groups"][number] | undefined {
-    const value = key.trim();
-    if (!value) return undefined;
-    const exact = this.config.platforms.feishu.groups.find(
-      (group) => group.name === value || group.chatId === value,
-    );
-    if (exact) return exact;
-    const matches = this.matchGroups(value);
-    return matches.length === 1 ? matches[0] : undefined;
-  }
-
-  private taskScope(arg: string, defaultStates: string[] = []): {
-    group?: AppConfig["platforms"]["feishu"]["groups"][number];
-    groupKey?: string;
-    states: string[];
-    limit: number;
-    olderThanDays?: number;
-    includeArchived: boolean;
-    confirm: boolean;
-    taskId?: string;
-  } {
-    const tokens = arg.trim().split(/\s+/).filter(Boolean);
-    const dayMatch = arg.match(/(\d{1,4})\s*(?:天|日)/);
-    const states = [...defaultStates];
-    let statesProvided = false;
-    let group: AppConfig["platforms"]["feishu"]["groups"][number] | undefined;
-    let groupKey: string | undefined;
-    let limit = 20;
-    let olderThanDays: number | undefined = dayMatch ? Number(dayMatch[1]) : undefined;
-    let includeArchived = false;
-    let confirm = false;
-    let taskId: string | undefined;
-    for (const token of tokens) {
-      if (dayMatch && (token === dayMatch[1] || token === "天" || token === "日")) continue;
-      if (token === "确认" || token === "确认归档") {
-        confirm = true;
-        continue;
-      }
-      if (token === "全部" || token === "归档") {
-        includeArchived = true;
-        continue;
-      }
-      if (token.startsWith("task_")) {
-        taskId = token;
-        continue;
-      }
-      if (/^\d{1,4}天$/.test(token) || /^\d{1,4}日$/.test(token)) {
-        olderThanDays = Number(token.replace(/[天日]/g, ""));
-        continue;
-      }
-      if (/^\d{1,3}$/.test(token)) {
-        limit = Math.max(1, Math.min(50, Number(token)));
-        continue;
-      }
-      if (["candidate", "analyzing", "needs_info", "awaiting_approval", "approved", "executing", "verifying", "awaiting_merge", "done", "rejected", "failed", "canceled", "expired"].includes(token)) {
-        if (!statesProvided) {
-          states.length = 0;
-          statesProvided = true;
-        }
-        if (!states.includes(token)) states.push(token);
-        continue;
-      }
-      if (!groupKey) groupKey = token;
-    }
-    if (taskId) states.length = 0;
-    if (groupKey) group = this.taskGroupFromKey(groupKey);
-    return {
-      ...(group ? { group } : {}),
-      ...(groupKey ? { groupKey } : {}),
-      states,
-      limit,
-      ...(olderThanDays !== undefined ? { olderThanDays } : {}),
-      includeArchived,
-      confirm,
-      ...(taskId ? { taskId } : {}),
-    };
-  }
-
-  private taskMatchesScope(
-    task: TaskRecord,
-    scope: ReturnType<ProxyRuntime["taskScope"]>,
-  ): boolean {
-    if (task.archivedAt && !scope.includeArchived) return false;
-    if (scope.taskId && task.id !== scope.taskId) return false;
-    if (scope.group && task.chatId !== scope.group.chatId) return false;
-    if (scope.states.length > 0 && !scope.states.includes(task.state)) return false;
-    if (scope.olderThanDays !== undefined) {
-      const cutoff = Date.now() - scope.olderThanDays * 86_400_000;
-      if (task.updatedAt > cutoff) return false;
-    }
-    return true;
-  }
-
-  private async listTasks(arg: string): Promise<string> {
-    const scope = this.taskScope(arg);
-    if (scope.groupKey && !scope.group) return `找不到群：${scope.groupKey}`;
-    const tasks = (await this.tasks.list())
-      .filter((task) => this.taskMatchesScope(task, scope))
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, scope.limit);
-    if (tasks.length === 0) return "没有符合条件的任务。";
-    const counts = new Map<string, number>();
-    for (const task of tasks) counts.set(task.state, (counts.get(task.state) ?? 0) + 1);
-    const lines = [
-      `任务：${tasks.length} 条${scope.group ? `（${scope.group.name ?? scope.group.chatId}）` : ""}${scope.includeArchived ? "，含归档" : ""}`,
-      ...[...counts.entries()].map(([state, count]) => `${state}=${count}`),
-      "",
-      ...tasks.map((task) => {
-        const group = task.chatName ?? this.config.platforms.feishu.groups.find((item) => item.chatId === task.chatId)?.name ?? task.chatId;
-        return `- ${task.state}｜${group}｜${truncate(task.title, 80)}｜${task.id}${task.archivedAt ? "｜已归档" : ""}`;
-      }),
-      "",
-      "重新分析：/任务分析 <taskId|群名> [状态] [数量]",
-      "归档：/任务归档 <群名|taskId> [状态] [天数] 确认",
-    ];
-    return lines.join("\n");
-  }
-
-  private async reanalyzeTasks(arg: string): Promise<string> {
-    const scope = this.taskScope(arg, ["candidate", "needs_info", "awaiting_approval", "failed", "expired"]);
-    if (scope.groupKey && !scope.group) return `找不到群：${scope.groupKey}`;
-    const tasks = (await this.tasks.list())
-      .filter((task) => this.taskMatchesScope(task, scope))
-      .sort((a, b) => a.updatedAt - b.updatedAt)
-      .slice(0, Math.min(10, scope.limit));
-    if (tasks.length === 0) return "没有可重新分析的任务。";
-    const started: string[] = [];
-    const skipped: string[] = [];
-    for (const task of tasks) {
-      if (["executing", "approved", "verifying", "awaiting_merge"].includes(task.state)) {
-        skipped.push(task.id);
-        continue;
-      }
-      this.pending.deleteForTask(task.id);
-      task.state = "analyzing";
-      task.archivedAt = undefined;
-      task.archivedReason = undefined;
-      task.lastAnalyzedAt = Date.now();
-      task.updatedAt = Date.now();
-      await this.tasks.save(task);
-      void this.taskEvents.publish(task.chatId, {
-        type: "task.reanalyze_requested",
-        taskId: task.id,
-        chatId: task.chatId,
-        payload: { actor: "owner" },
-      });
-      void this.track(this.analyzeTask(task)).catch((error) => {
-        this.logger.error("manual task reanalysis failed", {
-          taskId: task.id,
-          error: toErrorMessage(error),
-        });
-      });
-      started.push(task.id);
-    }
-    await this.pending.flush();
-    return [
-      `已启动重新分析：${started.length} 条`,
-      ...(skipped.length > 0 ? [`跳过执行中：${skipped.length} 条`] : []),
-      ...(started.length > 0 ? [`任务：${started.join("、")}`] : []),
-    ].join("\n");
-  }
-
-  private async archiveTasks(arg: string): Promise<string> {
-    const scope = this.taskScope(arg, ["candidate", "needs_info"]);
-    if (scope.groupKey && !scope.group) return `找不到群：${scope.groupKey}`;
-    const tasks = (await this.tasks.list())
-      .filter((task) => this.taskMatchesScope(task, scope))
-      .filter((task) => !task.archivedAt)
-      .filter((task) => !["executing", "approved", "verifying", "awaiting_merge"].includes(task.state))
-      .sort((a, b) => a.updatedAt - b.updatedAt)
-      .slice(0, Math.min(50, scope.limit));
-    if (tasks.length === 0) return "没有可归档的任务。";
-    if (!scope.confirm) {
-      return [
-        `准备归档 ${tasks.length} 条（不会删除）：`,
-        ...tasks.slice(0, 20).map((task) => `- ${task.state}｜${truncate(task.title, 70)}｜${task.id}`),
-        "",
-        "确认请追加：确认",
-      ].join("\n");
-    }
-    for (const task of tasks) {
-      this.pending.deleteForTask(task.id);
-      task.archivedAt = Date.now();
-      task.archivedReason = `owner_archive:${scope.olderThanDays ?? "manual"}`;
-      task.updatedAt = Date.now();
-      await this.tasks.save(task);
-      void this.taskEvents.publish(task.chatId, {
-        type: "task.archived",
-        taskId: task.id,
-        chatId: task.chatId,
-        payload: { reason: task.archivedReason },
-      });
-    }
-    await this.pending.flush();
-    return `已归档 ${tasks.length} 条任务；任务文件和审计均保留，可 /任务恢复 恢复。`;
-  }
-
-  private async listSessions(arg: string): Promise<string> {
-    const query = arg.trim().toLowerCase();
-    const groups = this.config.platforms.feishu.groups;
-    const names = new Map(groups.map((group) => [group.chatId, group.name ?? group.chatId]));
-    const rows = this.sessions
-      .list()
-      .filter(([, record]) => {
-        if (!query) return true;
-        const label = record.chatId ? names.get(record.chatId) ?? record.chatId : "私聊";
-        return label.toLowerCase().includes(query) || record.chatId?.toLowerCase().includes(query) || record.sessionId.toLowerCase().includes(query);
-      })
-      .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
-      .slice(0, 100);
-    if (rows.length === 0) return `没有找到会话${query ? `：${arg.trim()}` : ""}`;
-    return [
-      `Session 共 ${rows.length} 条（最多显示 100 条）`,
-      ...rows.map(([, record]) => {
-        const label = record.chatId ? names.get(record.chatId) ?? record.chatId : "私聊";
-        return `${record.kind.padEnd(11)} ${record.sessionId}${record.taskId ? ` task=${record.taskId}` : ""}${record.archivedAt ? " [archived]" : ""}\n  ${label}\n  ${record.directory}`;
-      }),
-    ].join("\n");
-  }
-
-  private async taskSessions(arg: string): Promise<string> {
-    const taskId = arg.trim();
-    const task = await this.tasks.get(taskId);
-    if (!task) return `找不到任务：${taskId}`;
-    const links = this.taskLinks.findByTask(taskId);
-    const run = this.taskLinks.currentRun(taskId);
-    return [
-      `任务：${task.id}`,
-      `状态：${task.state}${task.archivedAt ? "（已归档）" : ""}`,
-      `标题：${task.title}`,
-      ...(run
-        ? [`当前 run：${run.role}/${run.stage} ${run.status}${run.sessionId ? ` session=${run.sessionId}` : ""}`]
-        : []),
-      ...(links.length > 0
-        ? ["关联 session：", ...links.map((item) => `- ${item.role}: ${item.sessionId}`)]
-        : ["关联 session：暂无记录"]),
-    ].join("\n");
-  }
-
-  private async restoreTask(taskId: string): Promise<string> {
-    const task = await this.tasks.get(taskId.trim());
-    if (!task) return `找不到任务：${taskId}`;
-    task.archivedAt = undefined;
-    task.archivedReason = undefined;
-    task.updatedAt = Date.now();
-    await this.tasks.save(task);
-    return `已恢复任务：${task.id}\n${task.title}`;
-  }
-
   private async sweepTaskRuns(): Promise<void> {
     const stallMs = 5 * 60_000;
     const stale = this.taskLinks.staleRuns(stallMs);
@@ -2928,118 +2698,6 @@ export class ProxyRuntime {
     );
   }
 
-  private taskIdsFrom(text: string): string[] {
-    return [...new Set(text.match(/task_[a-f0-9]{6,}/gi) ?? [])];
-  }
-
-  private async handleTaskPurgeIntent(message: IncomingMessage): Promise<string | undefined> {
-    if (message.chat.kind !== "direct" || message.sender.id !== this.ownerOpenId()) return undefined;
-    if (!/(删除|清理|清掉|删掉)/.test(message.text)) return undefined;
-    const ids = this.taskIdsFrom(message.text);
-    if (ids.length === 0) return undefined;
-    return this.purgeTaskIds(ids, "owner_dm");
-  }
-
-  private async cancelTasks(arg: string): Promise<string> {
-    const ids = this.taskIdsFrom(arg);
-    if (ids.length === 0) return "用法：/任务取消 <taskId,...>";
-    const client = this.options.bridge.getClient() as unknown as {
-      session?: { abort(input: { sessionID: string }): Promise<any> };
-    };
-    const canceled: string[] = [];
-    const skipped: string[] = [];
-    for (const id of ids) {
-      const task = await this.tasks.get(id);
-      if (!task) {
-        skipped.push(id);
-        continue;
-      }
-      if (["done", "rejected", "canceled", "expired"].includes(task.state)) {
-        skipped.push(id);
-        continue;
-      }
-      for (const link of this.taskLinks.findByTask(id)) {
-        try {
-          await client.session?.abort({ sessionID: link.sessionId });
-        } catch (error) {
-          this.logger.warn("task cancel session abort failed", {
-            taskId: id,
-            sessionId: link.sessionId,
-            error: toErrorMessage(error),
-          });
-        }
-      }
-      this.taskLinks.cancelRuns(id);
-      task.state = "canceled";
-      task.updatedAt = Date.now();
-      await this.tasks.save(task);
-      this.pending.deleteForTask(id);
-      await this.sessionManager.archiveTaskChildren(id);
-      await this.audit.append({
-        actor: { system: true },
-        action: "task_canceled",
-        taskId: id,
-        details: { actor: "owner" },
-      });
-      canceled.push(id);
-    }
-    await this.pending.flush();
-    return [
-      `已取消任务：${canceled.length} 条`,
-      ...(canceled.length > 0 ? [canceled.join("、")] : []),
-      ...(skipped.length > 0 ? [`跳过：${skipped.join("、")}`] : []),
-    ].join("\n");
-  }
-
-  private async handleTaskCancelIntent(message: IncomingMessage): Promise<string | undefined> {
-    if (message.chat.kind !== "direct" || message.sender.id !== this.ownerOpenId()) return undefined;
-    if (!/(取消|停止|停下|别跑了|终止)/.test(message.text)) return undefined;
-    const ids = this.taskIdsFrom(message.text);
-    if (ids.length === 0) return undefined;
-    return this.cancelTasks(ids.join(" "));
-  }
-
-  private async purgeTasks(arg: string): Promise<string> {
-    const ids = this.taskIdsFrom(arg);
-    if (ids.length === 0) {
-      return "用法：/任务清理 <taskId,...> [确认]";
-    }
-    const confirmed = /(^|\s)确认(\s|$)/.test(arg);
-    if (!confirmed) {
-      return [
-        `准备真正删除 ${ids.length} 条任务（保留 tombstone 和审计）：`,
-        ...ids.map((id) => `- ${id}`),
-        "",
-        "确认请执行：/任务清理 " + ids.join(",") + " 确认",
-      ].join("\n");
-    }
-    return this.purgeTaskIds(ids, "owner_command");
-  }
-
-  private async purgeTaskIds(
-    ids: string[],
-    reason: string,
-    cardMessageIds: string[] = [],
-  ): Promise<string> {
-    const purged = this.taskLinks.purgeTaskIds(ids, reason, cardMessageIds);
-    for (const item of purged) {
-      this.tasks.forgetTask(item.chatId, item.taskId);
-      this.pending.deleteForTask(item.taskId);
-      void this.sessionManager.archiveTaskChildren(item.taskId).catch((error) => {
-        this.logger.warn("purged task session archive failed", {
-          taskId: item.taskId,
-          error: toErrorMessage(error),
-        });
-      });
-    }
-    await this.pending.flush();
-    const skipped = ids.filter((id) => !purged.some((item) => item.taskId === id));
-    return [
-      `已清理任务：${purged.length} 条`,
-      ...(skipped.length > 0 ? [`跳过：${skipped.join("、")}（执行中或不存在）`] : []),
-    ].join("\n");
-  }
-
   private async handlePermissionReply(message: IncomingMessage): Promise<string | undefined> {
     if (message.chat.kind !== "direct" || message.sender.id !== this.ownerOpenId()) return undefined;
     if (message.text.trim().startsWith("/")) return undefined;
@@ -3065,10 +2723,10 @@ export class ProxyRuntime {
       ...(intent.olderThanDays !== undefined ? [`${intent.olderThanDays}天`] : []),
       String(intent.limit),
     ].filter(Boolean);
-    if (intent.action === "list") return this.listTasks(parts.join(" "));
-    if (intent.action === "reanalyze") return this.reanalyzeTasks(parts.join(" "));
-    if (intent.action === "archive") return this.archiveTasks(parts.join(" "));
-    if (intent.action === "restore") return this.restoreTask(intent.group ?? "");
+    if (intent.action === "list") return this.ownerTaskAdmin.listTasks(parts.join(" "));
+    if (intent.action === "reanalyze") return this.ownerTaskAdmin.reanalyzeTasks(parts.join(" "));
+    if (intent.action === "archive") return this.ownerTaskAdmin.archiveTasks(parts.join(" "));
+    if (intent.action === "restore") return this.ownerTaskAdmin.restoreTask(intent.group ?? "");
     return undefined;
   }
 
@@ -3346,7 +3004,7 @@ export class ProxyRuntime {
     }
     const replyTo = message.replyToMessageId;
     const explicitGroup = this.findGroupMentionedIn(message.text);
-    const explicitTaskId = this.taskIdsFrom(message.text)[0];
+    const explicitTaskId = this.ownerTaskAdmin.taskIdsFrom(message.text)[0];
     if (
       message.chat.kind === "direct" &&
       !replyTo &&
@@ -3435,7 +3093,7 @@ export class ProxyRuntime {
       clearTimeout(timer);
     }
     if (instruction.action === "hold") {
-      const result = await this.cancelTasks(task.id);
+      const result = await this.ownerTaskAdmin.cancelTasks(task.id);
       await this.markProcessed(message);
       await this.sendToOwner(
         [result, `已忽略：${task.title}`, `任务ID：${task.id}`].join("\n"),
@@ -3817,14 +3475,14 @@ export class ProxyRuntime {
       this.activeMessageIds.delete(dedupKey);
       return;
     }
-    const cancelReply = await this.handleTaskCancelIntent(message);
+    const cancelReply = await this.ownerTaskAdmin.handleTaskCancelIntent(message);
     if (cancelReply) {
       await this.safeReply(message, cancelReply);
       await this.markProcessed(message);
       this.activeMessageIds.delete(dedupKey);
       return;
     }
-    const purgeReply = await this.handleTaskPurgeIntent(message);
+    const purgeReply = await this.ownerTaskAdmin.handleTaskPurgeIntent(message);
     if (purgeReply) {
       await this.safeReply(message, purgeReply);
       await this.markProcessed(message);
@@ -4183,7 +3841,7 @@ export class ProxyRuntime {
   }
 
   private async resolveTaskFromMessage(message: IncomingMessage): Promise<TaskRecord | undefined> {
-    for (const id of this.taskIdsFrom(message.text)) {
+    for (const id of this.ownerTaskAdmin.taskIdsFrom(message.text)) {
       const task = await this.tasks.get(id);
       if (task && !task.archivedAt) return task;
       const tombstone = this.taskLinks.findTombstoneByTask(id);
@@ -5135,13 +4793,13 @@ export class ProxyRuntime {
     const task = await this.tasks.get(action.taskId);
     if (!task) return { ok: false, toast: "任务不存在或已清理" };
     if (action.action === "task_cancel") {
-      const result = await this.cancelTasks(task.id);
+      const result = await this.ownerTaskAdmin.cancelTasks(task.id);
       return { ok: true, toast: result };
     }
     if (action.action === "task_retry") {
       const analysis = await this.latestAnalysis(task.id);
       if (!analysis) return { ok: false, toast: "没有可重试的分析结果" };
-      await this.cancelTasks(task.id);
+      await this.ownerTaskAdmin.cancelTasks(task.id);
       const latest = (await this.tasks.get(task.id)) ?? task;
       latest.state = "approved";
       latest.updatedAt = Date.now();
@@ -5244,9 +4902,9 @@ export class ProxyRuntime {
     if (action.action === "task_delete_confirm") {
       const group = (await this.describeTask(task)).chatLabel;
       if (["analyzing", "executing", "verifying", "approved", "awaiting_merge"].includes(task.state)) {
-        await this.cancelTasks(task.id);
+        await this.ownerTaskAdmin.cancelTasks(task.id);
       }
-      const result = await this.purgeTaskIds(
+      const result = await this.ownerTaskAdmin.purgeTaskIds(
         [task.id],
         "owner_card_delete",
         action.messageId ? [action.messageId] : [],
