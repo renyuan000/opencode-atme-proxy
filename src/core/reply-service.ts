@@ -322,6 +322,13 @@ export class ReplyService {
       (rawSenderName && !rawSenderName.startsWith("ou_") ? rawSenderName : undefined) ??
       (await this.options.senderLabelFor?.(message.sender.id, message.messageId)) ??
       "成员";
+    const fetched = !message.messageLink && this.options.platform.fetchMessage
+      ? await this.options.platform.fetchMessage(message.messageId).catch(() => undefined)
+      : undefined;
+    const sourceLink =
+      message.messageLink ??
+      fetched?.messageLink ??
+      `https://applink.feishu.cn/client/chat/open?openChatId=${encodeURIComponent(message.chat.id)}`;
     const view = {
       taskId: task.id,
       planHash,
@@ -330,9 +337,10 @@ export class ReplyService {
       summary: `【${chatLabel}】${senderLabel} 在群里提到你：${truncate(message.text, 120)}`,
       chatLabel,
       sourceTime: formatLocalTime(message.createdAt),
-      ...(message.messageLink
-        ? { sourceLink: { label: "打开原消息", url: message.messageLink } }
-        : {}),
+      sourceLink: {
+        label: message.messageLink || fetched?.messageLink ? "打开原消息" : "打开群聊",
+        url: sourceLink,
+      },
       ...(draft ? { draft } : {}),
       chatId: message.chat.id,
       sourceMessageId: message.messageId,

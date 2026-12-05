@@ -38,6 +38,26 @@ test("unresolved card has enabled buttons", () => {
   }
 });
 
+test("reply approval card includes source link and time", () => {
+  const out = renderApprovalCard(
+    view({
+      sourceTime: "2026-12-04 21:02",
+      sourceLink: {
+        label: "打开原消息",
+        url: "https://applink.feishu.cn/client/chat/open?openChatId=oc_1&position=2",
+      },
+    }),
+  );
+  const card = (out as { card: any }).card;
+  const text = card.elements
+    .filter((element: any) => element.tag === "div")
+    .map((element: any) => element.text.content)
+    .join("\n");
+  assert.match(text, /原消息时间.*2026-12-04 21:02/);
+  assert.match(text, /打开原消息/);
+  assert.match(text, /openChatId=oc_1/);
+});
+
 test("ignored reply approval is labeled as ignored", () => {
   const out = renderApprovalCard(view({ resolution: "rejected" }));
   const card = (out as { card: any }).card;

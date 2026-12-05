@@ -155,6 +155,9 @@ export function renderApprovalCard(view) {
                             content: [
                                 `**来源**：${view.summary}`,
                                 ...(view.sourceTime ? [`**原消息时间**：${view.sourceTime}`] : []),
+                                ...(view.sourceLink
+                                    ? [`**原消息**：[${view.sourceLink.label}](${view.sourceLink.url})`]
+                                    : []),
                                 ...(view.draft ? [`**拟回复**：${view.draft}`] : []),
                                 `**方式**：${view.title}`,
                             ].join("\n") + resolutionLine(view),
