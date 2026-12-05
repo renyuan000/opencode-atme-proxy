@@ -39,6 +39,7 @@ export interface OwnerCommandServiceOptions {
     analyzeTask(arg: string): Promise<string>;
     queryGroupMessages(arg: string): Promise<string>;
     analyzeGroupMessages(arg: string): Promise<string>;
+    analyzeAcrossGroups(arg: string): Promise<string>;
     queryMentions(arg: string): Promise<string>;
     listOwnerTargets(): string;
     selectOwnerTarget(arg: string): string;
