@@ -11,6 +11,7 @@ export interface OpenCodeLlmOptions {
         modelID: string;
     };
     timeoutMs?: number;
+    tools?: Record<string, boolean>;
     logger?: Logger;
 }
 export declare class OpenCodeLlmClient implements LlmClient {

@@ -41,6 +41,7 @@ export class OpenCodeLlmClient {
                 directory: this.options.directory,
                 title,
                 text: system ? `${system}\n\n${user}` : user,
+                ...(this.options.tools ? { tools: this.options.tools } : {}),
                 signal: controller.signal,
             };
             const result = this.options.bridge.promptWithUsage

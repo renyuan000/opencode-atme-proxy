@@ -82,6 +82,7 @@ export class HttpOpenCodeBridge {
             ...(input.model
                 ? { model: { providerID: input.model.providerID, modelID: input.model.modelID } }
                 : {}),
+            ...(input.tools ? { tools: input.tools } : {}),
             parts: [
                 { type: "text", text: input.text },
                 ...(input.attachments ?? []).map((attachment) => ({
@@ -116,6 +117,7 @@ export class HttpOpenCodeBridge {
             ...(input.model
                 ? { model: { providerID: input.model.providerID, modelID: input.model.modelID } }
                 : {}),
+            ...(input.tools ? { tools: input.tools } : {}),
             parts: [
                 { type: "text", text: input.text },
                 ...(input.attachments ?? []).map((attachment) => ({

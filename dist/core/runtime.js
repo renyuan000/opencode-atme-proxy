@@ -4474,6 +4474,7 @@ function createFilterClient(options, logger) {
             titlePrefix: config.opencode.sessionTitlePrefix,
             agent: "compaction",
             ...(model ? { model } : {}),
+            tools: {},
             timeoutMs,
             logger: logger.child(scope),
         });

@@ -11,6 +11,7 @@ export interface OpenCodeLlmOptions {
   agent?: string;
   model?: { providerID: string; modelID: string };
   timeoutMs?: number;
+  tools?: Record<string, boolean>;
   logger?: Logger;
 }
 
@@ -55,6 +56,7 @@ export class OpenCodeLlmClient implements LlmClient {
         directory: this.options.directory,
         title,
         text: system ? `${system}\n\n${user}` : user,
+        ...(this.options.tools ? { tools: this.options.tools } : {}),
         signal: controller.signal,
       };
       const result = this.options.bridge.promptWithUsage

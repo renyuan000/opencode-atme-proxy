@@ -5038,6 +5038,7 @@ function createFilterClient(options: RuntimeOptions, logger: Logger): LlmClient 
         titlePrefix: config.opencode.sessionTitlePrefix,
         agent: "compaction",
         ...(model ? { model } : {}),
+        tools: {},
         timeoutMs,
         logger: logger.child(scope),
       });
