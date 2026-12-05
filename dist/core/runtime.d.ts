@@ -87,6 +87,7 @@ export declare class ProxyRuntime {
     private readonly rollingContext;
     private readonly rollingService;
     private readonly dmSummaryService;
+    private readonly relevanceFeedback;
     private globalProjectsCache?;
     private readonly instructionIndex;
     private messageRetentionSweepAt;

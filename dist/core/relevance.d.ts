@@ -67,6 +67,7 @@ export interface RelevanceOptions {
         ownProjects?: string[];
         excludedProjects?: string[];
         groupSummary?: string;
+        ownerFeedback?: string[];
         terms?: Record<string, string>;
         members?: Array<{
             userId: string;

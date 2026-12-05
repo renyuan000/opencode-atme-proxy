@@ -152,6 +152,7 @@ export interface RelevanceOptions {
     ownProjects?: string[];
     excludedProjects?: string[];
     groupSummary?: string;
+    ownerFeedback?: string[];
     terms?: Record<string, string>;
     members?: Array<{
       userId: string;
@@ -447,6 +448,7 @@ export class RelevanceService {
     ownProjects?: string[];
     excludedProjects?: string[];
     groupSummary?: string;
+    ownerFeedback?: string[];
     terms?: Record<string, string>;
     responsibility?: {
       summary: string;
@@ -516,6 +518,7 @@ function buildPrompt(
     ownProjects?: string[];
     excludedProjects?: string[];
     groupSummary?: string;
+    ownerFeedback?: string[];
     terms?: Record<string, string>;
     members?: Array<{
       userId: string;
@@ -564,6 +567,7 @@ function buildPrompt(
     "性能压测/CPU/内存/IO：目标是 group_projects.core、own_projects 或本群负责的链路时加权；目标被 group_responsibility.excludes 或 excluded_projects 明确排除时才判 external。",
     "@ 主人本身不是相关性证据；只有内容命中 owner_direction/own_projects，或明确要求主人对核心链路做决策，才判相关。",
     "群名/产品名/泛化词不是相关性证据；必须具体到组件、职责、接口或数据影响。",
+    "owner_feedback 是 owner 过去对类似消息的明确相关/无关反馈，只作为弱样例；结合当前语义判断，不要把其中的词当硬规则。",
     "prefilter 是本地初筛提示，不是最终结论；你可以推翻它，但必须说明原因。",
     "layer 可选：web_ui, web_api, service, pg, kafka, engine, protocol, performance, deploy, unknown。",
     "同时输出 perf_target（性能压测目标）、kafka_role（producer/consumer/unknown）、protocol_family（如 http/dns/tls/iec104）。",
@@ -595,6 +599,7 @@ function buildPrompt(
     own_projects: projectContext.ownProjects ?? [],
     excluded_projects: projectContext.excludedProjects ?? [],
     group_summary: truncate(projectContext.groupSummary ?? "", 500),
+    owner_feedback: (projectContext.ownerFeedback ?? []).slice(0, 6),
     member_profiles: (projectContext.members ?? []).slice(0, 8),
     group_terms: projectContext.terms ?? {},
     group_responsibility: projectContext.responsibility ?? null,

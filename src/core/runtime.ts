@@ -107,6 +107,7 @@ import { OwnerGroupAdminService } from "./owner-group-admin-service.js";
 import { FileDownloadService } from "./file-download-service.js";
 import { RollingContextService } from "./rolling-context-service.js";
 import { DmSummaryService } from "./dm-summary-service.js";
+import { RelevanceFeedbackStore } from "./relevance-feedback.js";
 import { ScopedRollingContext } from "./rolling-context.js";
 import { ProjectInstructionIndex } from "./project-instruction-index.js";
 import { ScopedMessageArchives } from "./message-archive.js";
@@ -352,6 +353,7 @@ export class ProxyRuntime {
   private readonly rollingContext: ScopedRollingContext;
   private readonly rollingService: RollingContextService;
   private readonly dmSummaryService: DmSummaryService;
+  private readonly relevanceFeedback: RelevanceFeedbackStore;
   private globalProjectsCache?: Array<{ name: string; path: string; worktree: string }>;
   private readonly instructionIndex: ProjectInstructionIndex;
   private messageRetentionSweepAt = 0;
@@ -744,6 +746,10 @@ export class ProxyRuntime {
       logger: this.logger.child("dm-summary"),
     });
 
+    this.relevanceFeedback = new RelevanceFeedbackStore(
+      join(this.stateDir, "relevance-feedback.json"),
+      this.logger.child("relevance-feedback"),
+    );
     this.fileDownloadService = new FileDownloadService({
       config: this.config,
       stateDir: this.stateDir,
@@ -1171,6 +1177,7 @@ export class ProxyRuntime {
             : [],
           ...(responsibility ? { responsibility } : {}),
           groupSummary: this.rollingService.summaryFor(chatId) ?? "",
+          ownerFeedback: this.relevanceFeedback.list(chatId),
           members: this.memberProfiles
             .forChat(chatId)
             .list()
@@ -1306,6 +1313,8 @@ export class ProxyRuntime {
       sendToApprover: (text) => this.sendToApprover(text),
       sendToOwner: (text) => this.sendToOwner(text),
       sendOwnerNotification: (view) => this.sendOwnerNotification(view),
+      recordFeedback: (chatId, message, verdict) =>
+        this.relevanceFeedback.add(chatId, message.text, verdict, message.messageId),
       chatLabelFor: (chatId) => this.notificationService.fetchChatName(chatId),
     });
   }
@@ -1658,6 +1667,7 @@ export class ProxyRuntime {
       });
     }
     await this.dmContext.load();
+    await this.relevanceFeedback.load();
     for (const group of this.config.platforms.feishu.groups) {
       await this.ensureGroupWorkspace(group.chatId, group.name, group.project, group.workspace);
       await this.jobStore(group.chatId).load();

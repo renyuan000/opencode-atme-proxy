@@ -35,6 +35,7 @@ export interface ScanServiceOptions {
   sendToApprover(text: string): Promise<boolean>;
   sendToOwner(text: string): Promise<boolean>;
   sendOwnerNotification?(view: NotificationView): Promise<boolean>;
+  recordFeedback?(chatId: string, message: IncomingMessage, verdict: "related" | "unrelated"): Promise<void>;
   chatLabelFor?(chatId: string): Promise<string | undefined>;
   logPath?: string;
   stateDir?: string;
@@ -422,8 +423,12 @@ export class ScanService {
     this.attentionBatches.delete(id);
     await this.flushAttentionBatches();
     if (action === "attention_ack") return "已仅知会，未建任务";
-    if (action === "attention_ignore") return "已忽略，未建任务";
+    if (action === "attention_ignore") {
+      await this.options.recordFeedback?.(batch.message.chat.id, batch.message, "unrelated");
+      return "已忽略，并记录为与 owner 无关";
+    }
     if (action === "attention_task") {
+      await this.options.recordFeedback?.(batch.message.chat.id, batch.message, "related");
       const task = await this.options.taskService.ensureTask(
         batch.message,
         batch.classification,
