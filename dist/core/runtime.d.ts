@@ -85,7 +85,7 @@ export declare class ProxyRuntime {
     private readonly ownerGroupAdmin;
     private readonly fileDownloadService;
     private readonly rollingContext;
-    private readonly rollingRefreshing;
+    private readonly rollingService;
     private globalProjectsCache?;
     private readonly instructionIndex;
     private messageRetentionSweepAt;
@@ -105,7 +105,6 @@ export declare class ProxyRuntime {
     private readonly background;
     private readonly projectCache;
     constructor(options: RuntimeOptions);
-    private rollingSummaryFor;
     private conversationIdFor;
     private ensureGroupWorkspace;
     private jobStore;
@@ -185,7 +184,6 @@ export declare class ProxyRuntime {
     private handleGroupTaskIntent;
     private handleMeMention;
     private handlePolledBatch;
-    private maybeRefreshRollingContext;
     private invalidateQuoteSources;
     private backfillMessageArchives;
     private archiveGroupMessage;

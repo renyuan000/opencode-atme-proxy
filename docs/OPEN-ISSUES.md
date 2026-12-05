@@ -1,0 +1,76 @@
+# Open Issues
+
+Updated: 2026-12-05
+
+This file tracks known open issues that should not be lost during refactors.
+
+## P0 Reliability
+
+### Filter latency / fallback
+
+- Current chain:
+  `opencode/deepseek-v4.1-flash-free` -> `opencode-go/deepseek-v4.1-flash` -> `big-model/deepseek-v4.1-flash-1017`
+- Observed on 2026-12-05:
+  - free and paid levels timed out at 15s
+  - final big-model timed out at 30s in an earlier setting
+  - one 17-message poll reached the 120s job timeout before retry
+- Current mitigation:
+  - primary levels: 15s
+  - final level: 60s
+  - chain cap: 100s
+- Still needed:
+  - observe a full real poll cycle
+  - decide whether filter prompt size (~44k-52k tokens) is too large for free models
+  - consider circuit-breaker / smaller batch / cheaper prompt before increasing timeout further
+
+### Rolling summary refresh
+
+- Observed malformed JSON from the summary model:
+  `Expected ',' or '}' after property value`
+- Result: rolling-context refresh aborted and the previous summary remains.
+- Still needed:
+  - add tolerant JSON extraction/repair or retry-once behavior
+  - record refresh failures without spamming
+
+## P1 Context
+
+### Direction tracking
+
+- Implemented: `initialDirection`, `currentDirection`, `directionHistory`, `auxiliaryDirections`.
+- Current direction changes only on explicit owner responsibility changes.
+- Missing:
+  - sustained-topic promotion from rolling summaries/tasks/topics
+  - demotion/merge rules
+  - evidence IDs, confidence, decay
+  - group rename rebasing
+  - conflict detection and expiry
+- Groups can still be explicitly bound through `project` / `workspace`.
+
+### Old group summary residue
+
+- Old group summary implementation was removed as dead code.
+- `groupContext` is still loaded/flushed and `ContextService` still declares it, but it is no longer a fact source.
+- Decide whether to remove the compatibility file path entirely or keep read-only migration.
+
+## P1 Multilingual
+
+- Full i18n is not implemented; see `docs/I18N-BACKLOG.md`.
+- Do not add new inline Chinese/English user-facing strings.
+
+## P2 Code structure
+
+- `runtime.ts` is still the largest file (about 5.2k lines).
+- Remaining candidates:
+  - session/OpenCode flow
+  - mention/scan flow
+  - rolling summary service
+  - DM context flow
+- Do not split hot paths without a clear ownership boundary and tests.
+
+## P2 Operations / E2E
+
+- Real Feishu + OpenCode E2E is still incomplete.
+- Existing old candidate/`needs_info` tasks are not automatically cleaned; owner actions are still needed.
+- `.opencode/MEMORY.md` and `.opencode/memory/` are local-only and intentionally untracked.
+- API keys are not committed; real config lives outside the repository.
+- Old approval cards already sent to Feishu will not gain a source link retroactively.

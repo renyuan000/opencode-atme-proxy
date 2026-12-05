@@ -52,6 +52,7 @@ import { WorkspaceAdminService } from "./workspace-admin-service.js";
 import { OwnerTaskAdminService } from "./owner-task-admin-service.js";
 import { OwnerGroupAdminService } from "./owner-group-admin-service.js";
 import { FileDownloadService } from "./file-download-service.js";
+import { RollingContextService } from "./rolling-context-service.js";
 import { ScopedRollingContext } from "./rolling-context.js";
 import { ProjectInstructionIndex } from "./project-instruction-index.js";
 import { ScopedMessageArchives } from "./message-archive.js";
@@ -243,7 +244,7 @@ export class ProxyRuntime {
     ownerGroupAdmin;
     fileDownloadService;
     rollingContext;
-    rollingRefreshing = new Set();
+    rollingService;
     globalProjectsCache;
     instructionIndex;
     messageRetentionSweepAt = 0;
@@ -398,7 +399,7 @@ export class ProxyRuntime {
             memberProfileFor: (chatId, userId) => this.memberProfiles.forChat(chatId).get(userId),
             membersFor: (chatId) => this.memberProfiles.forChat(chatId).list(),
             instructionSearch: (text) => this.instructionIndex.search(text),
-            rollingContextFor: (chatId) => this.rollingSummaryFor(chatId),
+            rollingContextFor: (chatId) => this.rollingService.summaryFor(chatId),
         });
         this.dispatcher = new ConcurrentDispatcher({
             concurrency: this.config.concurrency.global,
@@ -522,6 +523,13 @@ export class ProxyRuntime {
         const coreLlm = options.llm ?? createCoreClient(options, this.logger);
         this.llm = filterLlm;
         this.coreLlm = coreLlm;
+        this.rollingService = new RollingContextService({
+            archives: this.messageArchives,
+            store: this.rollingContext,
+            llm: this.coreLlm,
+            audit: this.audit,
+            logger: this.logger.child("rolling-context"),
+        });
         this.fileDownloadService = new FileDownloadService({
             config: this.config,
             stateDir: this.stateDir,
@@ -925,7 +933,7 @@ export class ProxyRuntime {
                         ? [...(project.reference ?? []), ...(project.secondary ?? [])]
                         : [],
                     ...(responsibility ? { responsibility } : {}),
-                    groupSummary: this.rollingSummaryFor(chatId) ?? "",
+                    groupSummary: this.rollingService.summaryFor(chatId) ?? "",
                     members: this.memberProfiles
                         .forChat(chatId)
                         .list()
@@ -1048,16 +1056,6 @@ export class ProxyRuntime {
             sendOwnerNotification: (view) => this.sendOwnerNotification(view),
             chatLabelFor: (chatId) => this.notificationService.fetchChatName(chatId),
         });
-    }
-    rollingSummaryFor(chatId) {
-        const current = this.rollingContext.forChat(chatId).get();
-        if (!current)
-            return undefined;
-        return [
-            current.summary,
-            ...(current.decisions.length > 0 ? [`决策：${current.decisions.join("；")}`] : []),
-            ...(current.openItems.length > 0 ? [`未完成：${current.openItems.join("；")}`] : []),
-        ].join("\n");
     }
     conversationIdFor(platform, chatId, kind) {
         return conversationKey(conversationRefForChat(platform, chatId, kind, platform === "feishu" ? this.config.platforms.feishu.appId : undefined));
@@ -1276,7 +1274,7 @@ export class ProxyRuntime {
             const archive = this.messageArchives.forChat(event.chatId);
             archive.markRecalled(event.chatId, event.messageId);
             this.invalidateQuoteSources(event.chatId, [event.messageId]);
-            await this.rollingContext.forChat(event.chatId).invalidateSource(event.messageId);
+            await this.rollingService.invalidateSource(event.chatId, event.messageId);
             await this.evidence.redact(event.chatId, event.messageId);
             await this.tasks.redactMessage(event.chatId, event.messageId);
         }
@@ -1535,7 +1533,7 @@ export class ProxyRuntime {
         else {
             await this.archiveGroupMessage(message);
         }
-        void this.maybeRefreshRollingContext(message.chat.id).catch((error) => {
+        void this.rollingService.refresh(message.chat.id).catch((error) => {
             this.logger.warn("rolling context refresh failed", {
                 chatId: message.chat.id,
                 error: toErrorMessage(error),
@@ -3322,7 +3320,7 @@ export class ProxyRuntime {
         }
         for (const chatId of chats) {
             this.memberProfileService.maybeRefresh(chatId);
-            void this.maybeRefreshRollingContext(chatId).catch((error) => {
+            void this.rollingService.refresh(chatId).catch((error) => {
                 this.logger.warn("rolling context refresh failed", {
                     chatId,
                     error: toErrorMessage(error),
@@ -3330,83 +3328,6 @@ export class ProxyRuntime {
             });
         }
         await this.scanService.handlePolledBatch(messages);
-    }
-    async maybeRefreshRollingContext(chatId) {
-        if (this.rollingRefreshing.has(chatId))
-            return;
-        const recent = this.messageArchives.forChat(chatId).recent(chatId, 80);
-        if (recent.length < 20)
-            return;
-        const current = this.rollingContext.forChat(chatId).get();
-        const coversTo = current?.coversTo ?? 0;
-        const fresh = current
-            ? recent.filter((message) => message.at > coversTo)
-            : recent;
-        if (current && fresh.length < 20)
-            return;
-        const messages = fresh.slice(0, 40);
-        if (messages.length === 0)
-            return;
-        this.rollingRefreshing.add(chatId);
-        const latest = messages.at(-1)?.at ?? 0;
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(new Error("rolling context timed out")), 60_000);
-        timer.unref?.();
-        try {
-            const completion = await this.coreLlm.complete([
-                {
-                    role: "system",
-                    content: [
-                        "你是群聊上下文记录员。只维护最近一段时间的滚动摘要，不回答问题、不执行操作。",
-                        "只保留：发生了什么、结论、未完成事项、未决问题。",
-                        "不要写寒暄、重复原文、敏感凭据；不要覆盖已有事实。",
-                        "summary 不超过 500 字；decisions/open_items 各最多 8 条。",
-                        '输出严格 JSON：{"summary":"","decisions":[],"open_items":[]}',
-                    ].join("\n"),
-                },
-                {
-                    role: "user",
-                    content: JSON.stringify({
-                        existing: current ?? null,
-                        messages: messages.map((message) => ({
-                            id: message.messageId,
-                            at: message.at,
-                            sender: message.senderName ?? message.senderId,
-                            text: truncateMiddle(message.text, 200),
-                        })),
-                    }),
-                },
-            ], controller.signal);
-            const parsed = parseJsonLoose(completion.text);
-            const summary = typeof parsed?.summary === "string" ? parsed.summary.trim() : "";
-            if (!summary)
-                return;
-            await this.rollingContext.forChat(chatId).set({
-                version: 1,
-                chatId,
-                summary: truncateMiddle(summary, 500),
-                decisions: stringArray(parsed?.decisions).slice(0, 8),
-                openItems: stringArray(parsed?.open_items).slice(0, 8),
-                coversFrom: current?.coversFrom ?? messages[0]?.at ?? latest,
-                coversTo: latest,
-                sourceMessageIds: [
-                    ...new Set([
-                        ...(current?.sourceMessageIds ?? []),
-                        ...messages.map((message) => message.messageId),
-                    ]),
-                ].slice(-80),
-                updatedAt: Date.now(),
-            });
-            await this.audit.append({
-                actor: { system: true },
-                action: "rolling_context_updated",
-                details: { chatId, messages: messages.length },
-            });
-        }
-        finally {
-            clearTimeout(timer);
-            this.rollingRefreshing.delete(chatId);
-        }
     }
     invalidateQuoteSources(quoteChatId, messageIds) {
         if (messageIds.length === 0)
