@@ -6,6 +6,7 @@ export interface OwnerDigestServiceOptions {
   platform: PlatformAdapter;
   sendOwnerNotification?(view: NotificationView): Promise<boolean>;
   sendToOwner(text: string): Promise<boolean>;
+  ownerOpenId(): string | undefined;
   groupLabel(chatId: string, fallback?: string): Promise<string>;
   resolveSenderLabel(message: IncomingMessage): Promise<string>;
   rememberAttention(message: IncomingMessage, classification: Classification): Promise<string>;
@@ -17,22 +18,34 @@ export class OwnerDigestService {
   async send(
     messages: IncomingMessage[],
     items: Classification[],
+    options: { force?: boolean } = {},
   ): Promise<void> {
     const byId = new Map(items.map((item) => [item.messageId, item]));
+    const ownerId = this.options.ownerOpenId();
     const lines: string[] = [];
     const related: IncomingMessage[] = [];
+    const attention: IncomingMessage[] = [];
     for (const message of messages) {
       const item = byId.get(message.messageId);
       const external =
         item?.ownership === "external" && (item.ownershipConfidence ?? 0) >= 0.6;
-      if (item?.relevant && !external) related.push(message);
+      if (!item?.relevant || external) continue;
+      related.push(message);
+      const mentionedOwner = ownerId
+        ? message.mentions.some((mention) => mention.id === ownerId)
+        : false;
+      if (mentionedOwner || item.ownerAttention === true) {
+        attention.push(message);
+      }
     }
-    const highlighted =
-      related.length > 0
+    const highlighted = options.force
+      ? related.length > 0
         ? related
         : items.length === 0
           ? messages.slice(0, 5)
-          : [];
+          : []
+      : attention;
+    if (!options.force && highlighted.length === 0) return;
     const senderNames = new Map<string, string>();
     await Promise.all(
       highlighted.slice(0, 8).map(async (message) => {
@@ -53,9 +66,11 @@ export class OwnerDigestService {
       );
     }
     const summary =
-      related.length > 0
-        ? `与你相关 ${related.length} 条，共 ${messages.length} 条`
-        : `本轮 ${messages.length} 条，未识别出与本群职责强相关的消息`;
+      options.force
+        ? related.length > 0
+          ? `与你相关 ${related.length} 条，共 ${messages.length} 条`
+          : `本轮 ${messages.length} 条，未识别出与本群职责强相关的消息`
+        : `需关注 ${attention.length} 条，共 ${messages.length} 条`;
     const first = messages[0];
     const group = first
       ? await this.options.groupLabel(first.chat.id, first.chat.name)

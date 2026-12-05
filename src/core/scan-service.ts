@@ -65,6 +65,7 @@ export class ScanService {
   constructor(private readonly options: ScanServiceOptions) {
     this.ownerDigest = new OwnerDigestService({
       platform: options.platform,
+      ownerOpenId: options.ownerOpenId,
       ...(options.sendOwnerNotification ? { sendOwnerNotification: options.sendOwnerNotification } : {}),
       sendToOwner: options.sendToOwner,
       groupLabel: (chatId, fallback) => this.groupLabel(chatId, fallback),
@@ -627,9 +628,7 @@ export class ScanService {
       }
       await this.options.markProcessed(message);
     }
-    if (items.some((item) => item.relevant && item.ownerAttention)) {
-      await this.ownerDigest.send(enriched, items);
-    }
+    await this.ownerDigest.send(enriched, items);
     this.options.logger.info("polled batch classified", {
       chatId: enriched[0]?.chat.id,
       messages: stats.messages,
@@ -656,7 +655,7 @@ export class ScanService {
           }))
       : [];
     const { items } = await this.options.relevance().classify(enriched, signal, history);
-    await this.ownerDigest.send(enriched, items);
+    await this.ownerDigest.send(enriched, items, { force: true });
     return enriched.length;
   }
 
@@ -668,7 +667,7 @@ export class ScanService {
       for (const message of messages) await this.options.markProcessed(message);
       return;
     }
-    await this.ownerDigest.send(usable, []);
+    await this.ownerDigest.send(usable, [], { force: true });
     for (const message of messages) await this.options.markProcessed(message);
   }
 
