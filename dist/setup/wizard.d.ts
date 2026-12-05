@@ -2,6 +2,7 @@ export interface WizardDefaults {
     configPath?: string;
     envPath?: string;
     nonInteractive?: boolean;
+    autoFilterModel?: boolean;
 }
 export declare function runSetup(defaults?: WizardDefaults): Promise<void>;
 export interface DoctorCheck {

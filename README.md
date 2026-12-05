@@ -134,6 +134,7 @@ npm run check     # typecheck + 测试
 | 架构、会话、上下文、恢复 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Session 清理、运维 | [docs/OPS.md](docs/OPS.md) |
 | 常见报错 | [docs/FAQ.md](docs/FAQ.md) |
+| 多语言/i18n 待办 | [docs/I18N-BACKLOG.md](docs/I18N-BACKLOG.md) |
 | English | [README.en.md](README.en.md) |
 
 ## 当前状态
