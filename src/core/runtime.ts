@@ -1584,8 +1584,8 @@ export class ProxyRuntime {
       this.messageControllers.delete(key);
     }
     this.activeMessageIds.delete(key);
-    this.chatContext.redact(key, event.messageId);
     if (event.chatId) {
+      this.chatContext.redact(`${event.platform}:${event.chatId}`, event.messageId);
       const archive = this.messageArchives.forChat(event.chatId);
       archive.markRecalled(event.chatId, event.messageId);
       this.invalidateQuoteSources(event.chatId, [event.messageId]);
