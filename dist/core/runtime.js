@@ -2811,6 +2811,28 @@ export class ProxyRuntime {
             ...(recent.length > 0 ? ["最近消息：", ...recent] : []),
         ].join("\n");
     }
+    appendOwnerDmContext(message) {
+        if (!this.config.context.enabled || !this.config.context.storeOwnerDm)
+            return;
+        const ownerId = this.ownerOpenId();
+        if (ownerId && message.sender.id !== ownerId)
+            return;
+        this.chatContext.append(`${message.platform}:${message.chat.id}`, {
+            messageId: message.messageId,
+            senderId: message.sender.id,
+            ...(message.sender.displayName ? { senderName: message.sender.displayName } : {}),
+            text: message.text,
+            at: message.createdAt,
+            mentionMe: false,
+            mentionBot: false,
+            origin: "owner_dm",
+        }, {
+            platform: message.platform,
+            chatId: message.chat.id,
+            conversationId: this.conversationIdFor(message.platform, message.chat.id, message.chat.kind === "direct" ? "dm" : "group"),
+            ...(message.chat.name ? { chatName: message.chat.name } : {}),
+        });
+    }
     async handleDirectMessage(message) {
         if (!this.config.directChat.enabled)
             return;
@@ -2824,6 +2846,7 @@ export class ProxyRuntime {
             }
             return;
         }
+        this.appendOwnerDmContext(message);
         if (await this.handleDraftCorrection(message)) {
             await this.markProcessed(message);
             return;
@@ -2911,23 +2934,6 @@ export class ProxyRuntime {
                 message.text,
             ].join("\n"),
         };
-        if (this.config.context.enabled && this.config.context.storeOwnerDm) {
-            this.chatContext.append(`${message.platform}:${message.chat.id}`, {
-                messageId: message.messageId,
-                senderId: message.sender.id,
-                ...(message.sender.displayName ? { senderName: message.sender.displayName } : {}),
-                text: message.text,
-                at: message.createdAt,
-                mentionMe: false,
-                mentionBot: false,
-                origin: "owner_dm",
-            }, {
-                platform: message.platform,
-                chatId: message.chat.id,
-                conversationId: this.conversationIdFor(message.platform, message.chat.id, message.chat.kind === "direct" ? "dm" : "group"),
-                ...(message.chat.name ? { chatName: message.chat.name } : {}),
-            });
-        }
         const job = this.dispatcher.enqueue({
             id: `dm:${message.messageId}`,
             key: `dm:${message.chat.id}`,
