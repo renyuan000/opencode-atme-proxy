@@ -104,6 +104,7 @@ import { GroupKnowledgeService } from "./group-knowledge-service.js";
 import { WorkspaceAdminService } from "./workspace-admin-service.js";
 import { OwnerTaskAdminService } from "./owner-task-admin-service.js";
 import { OwnerGroupAdminService } from "./owner-group-admin-service.js";
+import { FileDownloadService } from "./file-download-service.js";
 import { ScopedRollingContext } from "./rolling-context.js";
 import { ProjectInstructionIndex } from "./project-instruction-index.js";
 import { ScopedMessageArchives } from "./message-archive.js";
@@ -274,14 +275,6 @@ interface MentionDecision {
   mode: "decision" | "notify";
 }
 
-interface FileDownloadRecord {
-  messageId: string;
-  fileKey: string;
-  path: string;
-  downloadedAt: number;
-  bytes: number;
-  sha256?: string;
-}
 
 export class ProxyRuntime {
   private readonly logger: Logger;
@@ -353,6 +346,7 @@ export class ProxyRuntime {
   private readonly workspaceAdmin: WorkspaceAdminService;
   private readonly ownerTaskAdmin: OwnerTaskAdminService;
   private readonly ownerGroupAdmin: OwnerGroupAdminService;
+  private readonly fileDownloadService: FileDownloadService;
   private readonly rollingContext: ScopedRollingContext;
   private readonly rollingRefreshing = new Set<string>();
   private globalProjectsCache?: Array<{ name: string; path: string; worktree: string }>;
@@ -366,8 +360,6 @@ export class ProxyRuntime {
   private readonly mentionDecisions = new Map<string, MentionDecision>();
   private readonly pendingDeleteViews = new Map<string, NotificationView>();
   private mentionDecisionsLoaded = false;
-  private fileDownloadsLoaded = false;
-  private readonly fileDownloads = new Map<string, FileDownloadRecord>();
   private recoveryPromise?: Promise<void>;
   private readonly missingProjectNotices = new Map<string, number>();
   private readonly memory: ScopedMemory;
@@ -729,6 +721,23 @@ export class ProxyRuntime {
     const coreLlm = options.llm ?? createCoreClient(options, this.logger);
     this.llm = filterLlm;
     this.coreLlm = coreLlm;
+    this.fileDownloadService = new FileDownloadService({
+      config: this.config,
+      stateDir: this.stateDir,
+      platform: this.options.platform,
+      chatContext: this.chatContext as unknown as ChatContextStore,
+      ownerOpenId: () => this.ownerOpenId(),
+      ownerTargets: this.ownerTargets,
+      findGroupMentionedIn: (text) => this.findGroupMentionedIn(text),
+      groupWorkspace: this.groupWorkspace,
+      resolveWorkspaceProjects: async (chatId) =>
+        (await this.resolveProject(chatId)).workspaceProjects ?? [],
+      llm: this.llm,
+      safeReply: (message, text) => this.safeReply(message, text),
+      markProcessed: (message) => this.markProcessed(message),
+      audit: this.audit as unknown as AuditLog,
+      logger: this.logger.child("file-downloads"),
+    });
     this.memberProfileService = new MemberProfileService({
       config: this.config,
       chatContext: this.chatContext as unknown as ChatContextStore,
@@ -3199,7 +3208,7 @@ export class ProxyRuntime {
     if (this.dedup.has(dedupKey, message.chat.id) || this.activeMessageIds.has(dedupKey)) return;
     this.activeMessageIds.add(dedupKey);
     void this.acknowledge(message);
-    if (await this.handleFileDownloadRequest(message)) {
+    if (await this.fileDownloadService.handle(message)) {
       this.activeMessageIds.delete(dedupKey);
       return;
     }
@@ -3630,260 +3639,6 @@ export class ProxyRuntime {
     );
   }
 
-  private fileDownloadKey(messageId: string, fileKey: string): string {
-    return `${messageId}:${fileKey}`;
-  }
-
-  private localDay(ts = Date.now()): string {
-    const date = new Date(ts);
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-  }
-
-  private async loadFileDownloads(): Promise<void> {
-    if (this.fileDownloadsLoaded) return;
-    this.fileDownloadsLoaded = true;
-    try {
-      const data = await readJsonFile<{ version: 1; records: FileDownloadRecord[] }>(
-        join(this.stateDir, "file-downloads.json"),
-        { version: 1, records: [] },
-      );
-      for (const record of data.records ?? []) {
-        if (!record?.messageId || !record.fileKey || !record.path) continue;
-        this.fileDownloads.set(this.fileDownloadKey(record.messageId, record.fileKey), record);
-      }
-    } catch (error) {
-      this.logger.warn("failed to load file download records", { error: toErrorMessage(error) });
-    }
-  }
-
-  private async flushFileDownloads(): Promise<void> {
-    try {
-      await writeJsonAtomic(join(this.stateDir, "file-downloads.json"), {
-        version: 1,
-        records: [...this.fileDownloads.values()],
-      });
-    } catch (error) {
-      this.logger.warn("failed to persist file download records", { error: toErrorMessage(error) });
-    }
-  }
-
-  private isFileDownloadRequest(text: string): boolean {
-    return /(下载|保存|放到|存到|拿到)/i.test(text);
-  }
-
-  private async handleFileDownloadRequest(message: IncomingMessage): Promise<boolean> {
-    if (message.sender.id !== this.ownerOpenId()) return false;
-    if (!this.isFileDownloadRequest(message.text)) return false;
-    await this.loadFileDownloads();
-    if (!this.options.platform.fetchResource) {
-      await this.safeReply(message, "当前平台没有文件下载能力");
-      await this.markProcessed(message);
-      return true;
-    }
-    const ownerId = this.ownerOpenId();
-    const ownerTarget = ownerId ? this.ownerTargets.get(ownerId) : undefined;
-    const group = message.chat.kind === "group"
-      ? this.config.platforms.feishu.groups.find((item) => item.chatId === message.chat.id)
-      : this.findGroupMentionedIn(message.text) ??
-        (ownerTarget
-          ? this.config.platforms.feishu.groups.find((item) => item.chatId === ownerTarget.chatId)
-          : undefined);
-    if (!group) {
-      await this.safeReply(message, "请说明要下载哪个群的文件，例如：把项目群里的文件下载到 docs");
-      await this.markProcessed(message);
-      return true;
-    }
-    const chatKey = `feishu:${group.chatId}`;
-    const recent = this.chatContext.recent(chatKey, 80);
-    const wantedName = message.text.match(/[^\s，。；;]+?\.(?:md|docx?|pdf|xlsx?|txt|json|zip|tar|gz)/i)?.[0];
-    const files = recent
-      .flatMap((item) => (item.attachments ?? []).filter((attachment) => attachment.kind === "file" && attachment.key).map((attachment) => ({ messageId: item.messageId, attachment, at: item.at })))
-      .filter((item) => !wantedName || (item.attachment.name ?? "").includes(wantedName))
-      .sort((a, b) => b.at - a.at);
-    if (files.length === 0) {
-      await this.safeReply(message, `没有在「${group.name ?? group.chatId}」最近上下文中找到文件`);
-      await this.markProcessed(message);
-      return true;
-    }
-    let selected = files[0]!;
-    if (files.length > 1 || !wantedName) {
-      const picked = await this.pickFileCandidate(message.text, files, group);
-      if (picked === null) {
-        await this.safeReply(
-          message,
-          `找到多个文件，请明确是哪个：\n${files.slice(0, 5).map((item, index) => `${index + 1}. ${item.attachment.name ?? item.messageId}`).join("\n")}`,
-        );
-        await this.markProcessed(message);
-        return true;
-      }
-      if (picked !== undefined) selected = files[picked]!;
-    }
-    const recordKey = this.fileDownloadKey(selected.messageId, selected.attachment.key!);
-    const previousDownload = this.fileDownloads.get(recordKey);
-    if (
-      previousDownload &&
-      this.localDay(previousDownload.downloadedAt) === this.localDay() &&
-      await stat(previousDownload.path).then(() => true).catch(() => false)
-    ) {
-      await this.safeReply(message, `今天已经下载过，不重复下载\n${previousDownload.path}`);
-      await this.markProcessed(message);
-      return true;
-    }
-    const rawTarget = message.text.match(/(?:下载到|保存到|放到|存到|拿到)\s*([^\s，。；;]+)/)?.[1]
-      ?.replace(/[下目录]+$/, "")
-      .replace(/[，。；;]+$/, "");
-    const workspace = this.groupWorkspace.dirFor(group.chatId) ?? join(this.stateDir, "scratch");
-    const fileName = basename(selected.attachment.name ?? `${selected.messageId}.bin`);
-    let targetPath: string;
-    if (rawTarget) {
-      if (isAbsolute(rawTarget)) {
-        targetPath = rawTarget.endsWith(sep) || !basename(rawTarget).includes(".") ? join(rawTarget, fileName) : rawTarget;
-      } else {
-        const baseCandidates = [join(workspace, rawTarget), join(workspace, "worktrees", rawTarget), join(workspace, "docs", rawTarget)];
-        let base = baseCandidates[0]!;
-        for (const candidate of baseCandidates) {
-          try {
-            if ((await stat(dirname(candidate))).isDirectory()) {
-              base = candidate;
-              break;
-            }
-          } catch {
-            // try the next workspace-relative candidate
-          }
-        }
-        targetPath = base.endsWith(sep) || !basename(base).includes(".") ? join(base, fileName) : base;
-      }
-    } else {
-      const project = await this.resolveProject(group.chatId);
-      const projects = project.workspaceProjects ?? [];
-      if (projects.length > 1) {
-        await this.safeReply(
-          message,
-          `要放到哪个项目的文档目录？\n${projects.map((item, index) => `${index + 1}. ${item.name}：${item.path}/docs`).join("\n")}`,
-        );
-        await this.markProcessed(message);
-        return true;
-      }
-      targetPath = projects[0]
-        ? join(workspace, projects[0].path, "docs", fileName)
-        : join(workspace, "docs", fileName);
-    }
-    const targetDir = dirname(targetPath);
-    let createdDir = false;
-    try {
-      await stat(targetDir);
-    } catch {
-      createdDir = true;
-    }
-    const workspaceRoot = resolve(workspace);
-    if (!resolve(targetPath).startsWith(`${workspaceRoot}${sep}`)) {
-      await this.safeReply(message, "拒绝下载：目标路径不在当前群工作空间内");
-      await this.markProcessed(message);
-      return true;
-    }
-    try {
-      const resource = await this.options.platform.fetchResource(selected.messageId, selected.attachment.key!, "file");
-      const digest = createHash("sha256").update(resource.data).digest("hex");
-      let duplicate: FileDownloadRecord | undefined;
-      for (const record of this.fileDownloads.values()) {
-        if (record.sha256 !== digest) continue;
-        if (this.localDay(record.downloadedAt) !== this.localDay()) continue;
-        if (await stat(record.path).then(() => true).catch(() => false)) {
-          duplicate = record;
-          break;
-        }
-      }
-      if (duplicate) {
-        await this.safeReply(
-          message,
-          `今天已经下载过相同文件，不重复下载\n${duplicate.path}`,
-        );
-        await this.markProcessed(message);
-        return true;
-      }
-      await mkdir(targetDir, { recursive: true });
-      await writeFile(targetPath, resource.data);
-      this.fileDownloads.set(recordKey, {
-        messageId: selected.messageId,
-        fileKey: selected.attachment.key!,
-        path: targetPath,
-        downloadedAt: Date.now(),
-        bytes: resource.data.length,
-        sha256: digest,
-      });
-      await this.flushFileDownloads();
-      await this.safeReply(
-        message,
-        `${createdDir ? `已创建目录：${targetDir}\n` : ""}文件已下载\n${targetPath}\n大小：${resource.data.length} 字节`,
-      );
-      await this.audit.append({
-        actor: { system: true },
-        action: "file_downloaded",
-        details: {
-          chatId: group.chatId,
-          messageId: selected.messageId,
-          targetPath,
-          bytes: resource.data.length,
-          sha256: digest,
-        },
-      });
-    } catch (error) {
-      await this.safeReply(message, `下载失败：${toErrorMessage(error)}`);
-    }
-    await this.markProcessed(message);
-    return true;
-  }
-
-  private async pickFileCandidate(
-    request: string,
-    files: Array<{ messageId: string; attachment: { name?: string; key?: string }; at: number }>,
-    group: { chatId: string; name?: string },
-  ): Promise<number | undefined | null> {
-    if (files.length === 1) return 0;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(new Error("file choice timed out")), 20_000);
-    try {
-      const completion = await this.llm.complete([
-        {
-          role: "system",
-          content: [
-            "你是文件选择器。根据 owner 的请求，从群聊最近文件中选择最可能的一个。",
-            "只输出严格 JSON：{\'index\': 0-based index 或 null, \'confidence\': 0-1, \'need_clarification\': boolean, \'reason\': \'...\'}。",
-            "如果请求没有明确指向、候选接近、或 confidence < 0.7，index=null，need_clarification=true。",
-            "不要编造文件；只能在 candidates 中选择。",
-          ].join("\n"),
-        },
-        {
-          role: "user",
-          content: JSON.stringify({
-            request,
-            group: group.name ?? group.chatId,
-            candidates: files.slice(0, 10).map((item, index) => ({
-              index,
-              name: item.attachment.name ?? "",
-              at: new Date(item.at).toISOString(),
-              ageMinutes: Math.round((Date.now() - item.at) / 60_000),
-            })),
-          }),
-        },
-      ], controller.signal);
-      const parsed = parseJsonLoose(completion.text) as Record<string, unknown>;
-      if (parsed?.need_clarification === true) return null;
-      const index = Number(parsed?.index);
-      const confidence = Number(parsed?.confidence ?? 0);
-      if (!Number.isInteger(index) || index < 0 || index >= files.length || confidence < 0.7) return null;
-      return index;
-    } catch (error) {
-      this.logger.warn("file candidate choice failed", {
-        group: group.chatId,
-        error: toErrorMessage(error),
-      });
-      return null;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
   private isOwnerWorkRequest(text: string): boolean {
     return /(帮我|请你|麻烦|下载|保存|放到|拿到|检查|修复|改一下|修改|执行|部署|运行|分析|看一下)/.test(text);
   }
@@ -3891,7 +3646,7 @@ export class ProxyRuntime {
   private async handleGroupTaskIntent(message: IncomingMessage): Promise<boolean> {
     if (message.chat.kind !== "group") return false;
     if (message.sender.id !== this.ownerOpenId()) return false;
-    if (await this.handleFileDownloadRequest(message)) return true;
+    if (await this.fileDownloadService.handle(message)) return true;
     if (/(先不改|暂缓|暂不|先停|停止|别改|不要改|不改了|先别|后续再|等前场|待前场)/.test(message.text)) {
       await this.markProcessed(message);
       return true;
@@ -5453,8 +5208,8 @@ function createFilterClient(options: RuntimeOptions, logger: Logger): LlmClient 
     if (unique.length === 1) {
       return makeClient(unique[0], config.filter.timeoutMs, "filter");
     }
-    const primaryTimeout = Math.min(config.filter.timeoutMs, 20_000);
-    const finalTimeout = Math.min(config.filter.timeoutMs, 60_000);
+    const primaryTimeout = Math.min(config.filter.timeoutMs, 15_000);
+    const finalTimeout = Math.min(config.filter.timeoutMs, 30_000);
     let client = makeClient(unique.at(-1), finalTimeout, "filter-final");
     for (let index = unique.length - 2; index >= 0; index -= 1) {
       const model = unique[index]!;
@@ -5464,7 +5219,7 @@ function createFilterClient(options: RuntimeOptions, logger: Logger): LlmClient 
         logger: logger.child(`filter-fallback-${index + 1}`),
         label: `filter level ${index + 1}`,
         primaryTimeoutMs: primaryTimeout,
-        fallbackTimeoutMs: 110_000,
+        fallbackTimeoutMs: 65_000,
       });
     }
     return client;

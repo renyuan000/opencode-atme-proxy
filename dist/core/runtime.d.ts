@@ -83,6 +83,7 @@ export declare class ProxyRuntime {
     private readonly workspaceAdmin;
     private readonly ownerTaskAdmin;
     private readonly ownerGroupAdmin;
+    private readonly fileDownloadService;
     private readonly rollingContext;
     private readonly rollingRefreshing;
     private globalProjectsCache?;
@@ -96,8 +97,6 @@ export declare class ProxyRuntime {
     private readonly mentionDecisions;
     private readonly pendingDeleteViews;
     private mentionDecisionsLoaded;
-    private fileDownloadsLoaded;
-    private readonly fileDownloads;
     private recoveryPromise?;
     private readonly missingProjectNotices;
     private readonly memory;
@@ -182,13 +181,6 @@ export declare class ProxyRuntime {
     private handleBotMention;
     private restoreTombstone;
     private resolveTaskFromMessage;
-    private fileDownloadKey;
-    private localDay;
-    private loadFileDownloads;
-    private flushFileDownloads;
-    private isFileDownloadRequest;
-    private handleFileDownloadRequest;
-    private pickFileCandidate;
     private isOwnerWorkRequest;
     private handleGroupTaskIntent;
     private handleMeMention;
