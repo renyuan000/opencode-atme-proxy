@@ -80,6 +80,7 @@ export interface Classification {
     keywordHit: boolean;
     ownerAttention?: boolean;
     ownerAction?: boolean;
+    ownerUncertain?: boolean;
     ownership?: "ours" | "external" | "unclear";
     ownershipConfidence?: number;
     affectedProjects?: string[];

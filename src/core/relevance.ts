@@ -555,6 +555,7 @@ function buildPrompt(
     "如果消息明确 @ 其他成员并把具体动作交给对方，而 owner 不是被 @ 者、不是回复对象、也不是验收/决策人，则 owner_action=false，actionability 用 fyi/notification，不要建 owner task。",
     "只有 owner 被明确要求行动，或 owner 是任务责任人/审批人/验收人时，owner_action=true。不要因为群职责或项目相关就设 true。",
     "owner_action 和 owner_attention 分开：owner_attention 只表示需要 owner 关注，不等于 owner 要执行。",
+    "owner_uncertain 只在无法判断消息是否与 owner 有关、但可能值得 owner 看一眼时设为 true；普通项目讨论不要设；设 true 时 reason 必须说明不确定点。",
     "如果用户画像为空，把项目群里的需求、方案、接口/字段、测试、故障、任务安排、评审意见都视为可能相关；只有寒暄、通知、纯表情、已明确解决的问题才判 noise。",
     "不要把“用户不是项目负责人”当作无关理由。",
     "关键词命中是强信号之一，不是唯一依据：没命中也可能相关，命中也可能只是转发、反讽或别人的话题。",
@@ -652,6 +653,7 @@ export function parseClassification(
       keywordHit: false,
       ownerAttention: Boolean(item.owner_attention),
       ownerAction: Boolean(item.owner_action),
+      ownerUncertain: Boolean(item.owner_uncertain),
       ...(ownership ? { ownership } : {}),
       ...(typeof item.ownership_confidence === "number"
         ? { ownershipConfidence: clamp(item.ownership_confidence, 0, 1) }

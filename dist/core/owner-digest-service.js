@@ -21,7 +21,8 @@ export class OwnerDigestService {
                 ? message.mentions.some((mention) => mention.id === ownerId)
                 : false;
             if (mentionedOwner ||
-                (item.ownerAttention === true && item.confidence >= minAttentionConfidence)) {
+                (item.ownerAttention === true && item.confidence >= minAttentionConfidence) ||
+                (item.ownerUncertain === true && item.confidence >= 0.5)) {
                 attention.push(message);
             }
         }
@@ -65,7 +66,9 @@ export class OwnerDigestService {
             (first ? await this.resolveMessageLink(first) : undefined);
         const attentionIds = await Promise.all(highlightedMessages.map(async (message) => {
             const item = byId.get(message.messageId);
-            return item?.ownerAttention ? await this.options.rememberAttention(message, item) : undefined;
+            return item?.ownerAttention || item?.ownerUncertain
+                ? await this.options.rememberAttention(message, item)
+                : undefined;
         }));
         const view = {
             title: `群消息分析 · ${group}`,
@@ -77,9 +80,11 @@ export class OwnerDigestService {
                 const confidence = item?.confidence !== undefined ? `${Math.round(item.confidence * 100)}%` : "未知";
                 const decision = item?.ownerAction
                     ? "需要你执行/决策"
-                    : item?.ownerAttention
-                        ? "需要你关注"
-                        : "仅作参考";
+                    : item?.ownerUncertain
+                        ? "不确定，待你判断"
+                        : item?.ownerAttention
+                            ? "需要你关注"
+                            : "仅作参考";
                 return {
                     title: `${formatLocalTime(message.createdAt)} ${senderNames.get(message.messageId) ?? "成员"}`,
                     ...(item?.actionability ? { meta: `${item.actionability} · ${confidence}` } : {}),
