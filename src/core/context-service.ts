@@ -5,7 +5,7 @@ import type { GroupContextStore } from "./group-context.js";
 import type { MemoryStore } from "./memory-store.js";
 import type { TaskStore } from "./task-store.js";
 import type { IncomingMessage, TaskRecord } from "./types.js";
-import { truncate, truncateMiddle } from "./util.js";
+import { formatLocalTime, truncate, truncateMiddle } from "./util.js";
 import { inspectUntrusted, type SecurityReview } from "./security.js";
 import type { ArchivedMessage } from "./message-archive.js";
 
@@ -214,7 +214,17 @@ export class ContextService {
             })
             .filter(Boolean)
             .slice(0, 8);
-          return `- ${group.name ?? group.chatId}（${group.chatId}）${direction ? `：${direction}` : ""}${projects.length > 0 ? `；项目：${projects.join("、")}` : ""}${members.length > 0 ? `；成员：${members.join("、")}` : ""}`;
+          const files = (this.options.archiveFor?.(group.chatId)?.recent(group.chatId, 20) ?? [])
+            .flatMap((item) =>
+              (item.attachments ?? [])
+                .filter((attachment) => attachment.kind === "file")
+                .map(
+                  (attachment) =>
+                    `${attachment.name ?? "未命名文件"}（${formatLocalTime(item.at)}，${item.senderName ?? item.senderId}）`,
+                ),
+            )
+            .slice(-3);
+          return `- ${group.name ?? group.chatId}（${group.chatId}）${direction ? `：${direction}` : ""}${projects.length > 0 ? `；项目：${projects.join("、")}` : ""}${members.length > 0 ? `；成员：${members.join("、")}` : ""}${files.length > 0 ? `；文件：${files.join("、")}` : ""}`;
         });
       if (groups.length > 0) {
         blocks.push(["可用产品群（含成员称呼）：", ...groups].join("\n"));
@@ -588,9 +598,12 @@ export class ContextService {
     const supplements = (task.supplements ?? []).map(
       (item) => `${item.senderName ?? item.senderId ?? "owner"}: ${truncateMiddle(item.text, 400)}`,
     );
-    const recentContext = recent.map(
-      (item) => `${item.senderName ?? item.senderId}: ${truncateMiddle(item.text, 300)}`,
-    );
+    const recentContext = recent.map((item) => {
+      const files = (item.attachments ?? [])
+        .filter((attachment) => attachment.kind === "file")
+        .map((attachment) => attachment.name ?? "未命名文件");
+      return `${item.senderName ?? item.senderId}: ${truncateMiddle(item.text, 300)}${files.length > 0 ? ` [附件：${files.join("、")}]` : ""}`;
+    });
     const pinned = records.filter((record) => record.pinned).map(format);
     const memoryItems = records.filter((record) => !record.pinned).map(format);
     const openTasks = (await tasks.list())

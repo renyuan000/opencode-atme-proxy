@@ -3219,6 +3219,18 @@ export class ProxyRuntime {
       const recent = this.chatContext
         .recent(`feishu:${chatId}`, 6, message.messageId)
         .map((item) => `- ${item.senderName ?? item.senderId}: ${truncateMiddle(item.text, 260)}`);
+      const files = this.messageArchives
+        .forChat(chatId)
+        .recent(chatId, 30)
+        .flatMap((item) =>
+          (item.attachments ?? [])
+            .filter((attachment) => attachment.kind === "file")
+            .map(
+              (attachment) =>
+                `${attachment.name ?? "未命名文件"}（${formatLocalTime(item.at)}，${item.senderName ?? item.senderId}）`,
+            ),
+        )
+        .slice(-5);
       const history = (profile?.directionHistory ?? [])
         .slice(-3)
         .map((item) => `- ${item.direction}${item.reason ? `（${item.reason}）` : ""}`);
@@ -3234,6 +3246,7 @@ export class ProxyRuntime {
             : []),
           ...(history.length > 0 ? ["方向变化：", ...history] : []),
           ...(summary ? [`摘要：${summary}`] : []),
+          ...(files.length > 0 ? ["群文件：", ...files.map((file) => `- ${file}`)] : []),
           ...(recent.length > 0 ? ["最近消息：", ...recent] : []),
         ].join("\n"),
       );
