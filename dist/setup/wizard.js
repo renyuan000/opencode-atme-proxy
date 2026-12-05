@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,6 +10,46 @@ import { createOpencodeClient } from "@opencode-ai/sdk/v2/client";
 import * as Lark from "@larksuiteoapi/node-sdk";
 import { registerBotApp } from "./device-flow.js";
 import { toErrorMessage } from "../core/util.js";
+const execFileAsync = promisify(execFile);
+async function detectFreeFilterModel() {
+    try {
+        const { stdout } = await execFileAsync("opencode", ["models", "--verbose"], {
+            timeout: 15_000,
+            maxBuffer: 8 * 1024 * 1024,
+        });
+        const blocks = stdout.split(/\n(?=[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\n\{)/);
+        const free = [];
+        for (const block of blocks) {
+            const lines = block.split("\n");
+            const key = lines[0]?.trim();
+            if (!key || !key.includes("/") || key.includes(" "))
+                continue;
+            try {
+                const data = JSON.parse(lines.slice(1).join("\n"));
+                if (data.status !== "active")
+                    continue;
+                if (data.cost?.input !== 0 || data.cost?.output !== 0)
+                    continue;
+                if (!data.limit?.context || data.limit.context <= 0)
+                    continue;
+                const [providerID, modelID] = key.split("/");
+                if (!providerID || !modelID)
+                    continue;
+                free.push({ providerID, modelID, label: key });
+            }
+            catch {
+                // Ignore non-model output.
+            }
+        }
+        return (free.find((item) => item.label === "opencode/deepseek-v4.1-flash-free") ??
+            free.find((item) => item.providerID === "opencode") ??
+            free[0]);
+    }
+    catch (error) {
+        output.write(`自动探测免费模型失败：${toErrorMessage(error)}\n`);
+        return undefined;
+    }
+}
 const CONFIG_DIR = join(homedir(), ".config", "opencode-atme-proxy");
 export async function runSetup(defaults = {}) {
     const configPath = defaults.configPath ?? defaultConfigPath();
@@ -33,6 +75,22 @@ export async function runSetup(defaults = {}) {
     }
     await mkdir(dirname(configPath), { recursive: true, mode: 0o700 });
     const config = buildConfig(existing, answers);
+    if (defaults.autoFilterModel) {
+        const detected = await detectFreeFilterModel();
+        if (detected) {
+            config.opencode = {
+                ...(config.opencode ?? {}),
+                filterModel: {
+                    providerID: detected.providerID,
+                    modelID: detected.modelID,
+                },
+            };
+            output.write(`自动使用免费筛选模型：${detected.label}\n`);
+        }
+        else {
+            output.write("没有探测到可用免费模型，保留默认 OpenCode 筛选模型。\n");
+        }
+    }
     const validated = AppConfigSchema.safeParse(config);
     if (!validated.success) {
         const details = validated.error.issues

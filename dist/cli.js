@@ -84,6 +84,7 @@ async function runInit() {
         await runSetup({
             ...(explicit ? { configPath } : {}),
             nonInteractive: process.argv.includes("--yes"),
+            autoFilterModel: process.argv.includes("--auto-filter-model"),
         });
     }
     else {
@@ -234,6 +235,7 @@ async function main() {
                 ? { configPath: process.argv[process.argv.indexOf("--config") + 1] }
                 : {}),
             nonInteractive: process.argv.includes("--yes"),
+            autoFilterModel: process.argv.includes("--auto-filter-model"),
         });
         return;
     }
@@ -307,8 +309,8 @@ async function main() {
     if (command !== "start") {
         process.stdout.write([
             "usage:",
-            "  atme-proxy setup            interactive configuration wizard",
-            "  atme-proxy init             setup + agents + chats --sync + doctor",
+            "  atme-proxy setup [--auto-filter-model]  interactive configuration wizard",
+            "  atme-proxy init [--auto-filter-model]   setup + agents + chats --sync + doctor",
             "  atme-proxy chats [--sync]   list groups; --sync writes chat ids and names to config",
             "  atme-proxy doctor           check config, credentials, OpenCode and project",
             "  atme-proxy agents           install bundled agents to ~/.config/opencode/agents",

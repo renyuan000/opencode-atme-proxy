@@ -8,6 +8,16 @@
 atme-proxy setup
 ```
 
+向导支持自动探测免费筛选模型：
+
+```bash
+atme-proxy setup --auto-filter-model
+atme-proxy init --auto-filter-model
+```
+
+探测来源是本机 `opencode models --verbose`，优先选择
+`opencode/deepseek-v4.1-flash-free`；找不到时保留 OpenCode 默认筛选模型。
+
 向导支持两种方式：
 
 1. **扫码自动创建机器人应用（推荐）**：调用飞书 `registerApp`，扫码后直接创建带机器人能力、权限、事件和卡片回调的应用，并返回 App ID / App Secret / 你的 open_id。
@@ -34,6 +44,7 @@ export FEISHU_APP_ID=cli_xxx
 export FEISHU_APP_SECRET=xxx
 export ATME_ME_OPEN_ID=ou_xxx
 export ATME_APPROVER_OPEN_IDS=ou_xxx
+# 可选：不填则筛选走 OpenCode；填写后切换为 external
 export ATME_FILTER_BASE_URL=https://your-endpoint/v1
 export ATME_FILTER_MODEL=your-low-cost-model
 export ATME_FILTER_API_KEY=xxx
