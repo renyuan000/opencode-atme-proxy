@@ -1,6 +1,6 @@
 import { chmod, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { createLogger } from "./logger.js";
 import { expandHome } from "./util.js";
@@ -114,6 +114,7 @@ const FilterSchema = z.object({
   keywordPrefilter: z.boolean().default(true),
   baseUrl: z.string().optional(),
   apiKey: z.string().optional(),
+  apiKeyFile: z.string().optional(),
   apiKeyEnv: z.string().default("ATME_FILTER_API_KEY"),
   model: z.string().default(""),
   maxMessagesPerBatch: z.number().int().min(1).max(100).default(50),
@@ -582,13 +583,32 @@ export async function loadConfig(options: LoadConfigOptions = {}): Promise<Loade
   if (config.project.allowlist.length === 0 && config.repos.length > 0) {
     config.project.allowlist = config.repos.map((repo) => repo.path);
   }
+  let fileFilterApiKey: string | undefined;
+  if (
+    !envValue(env, config.filter.apiKeyEnv) &&
+    !config.filter.apiKey &&
+    config.filter.apiKeyFile
+  ) {
+    const keyPath = isAbsolute(config.filter.apiKeyFile)
+      ? config.filter.apiKeyFile
+      : resolve(dirname(path), expandHome(config.filter.apiKeyFile));
+    try {
+      fileFilterApiKey = (await readFile(keyPath, "utf8")).trim() || undefined;
+    } catch (error) {
+      throw new Error(
+        `filter.apiKeyFile read failed (${keyPath}): ${(error as Error).message}`,
+      );
+    }
+  }
   const secrets: Secrets = {
     appSecret:
       envValue(env, config.platforms.feishu.appSecretEnv) ??
       config.platforms.feishu.appSecret ??
       undefined,
     filterApiKey:
-      envValue(env, config.filter.apiKeyEnv) ?? config.filter.apiKey ?? undefined,
+      envValue(env, config.filter.apiKeyEnv) ??
+      config.filter.apiKey ??
+      fileFilterApiKey,
     opencodePassword:
       envValue(env, config.opencode.passwordEnv) ??
       config.opencode.password ??

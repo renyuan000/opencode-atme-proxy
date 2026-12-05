@@ -130,7 +130,12 @@ ATME_OPENCODE_URL=http://127.0.0.1:19876
 - **批量筛选**默认用 OpenCode 的主模型（`filter.mode="opencode"`），不需要额外配置 baseUrl/API Key。
 - OpenCode 模式可以显式指定筛选模型：`opencode.filterModel`；再配置 `opencode.filterFallbackModels` 做多级降级，最后回退到 `analysis.model`。
 - 免费模型不是安装时自动写死的默认值：默认不设置 `filterModel`，而是复用已有 OpenCode session/默认模型。需要免费模型时显式配置，避免在没装该模型的机器上启动即失败。
-- 想省钱也可改成独立低成本模型：`filter.mode="external"`，再配 `baseUrl/model/apiKey`。
+- 想省钱也可改成独立低成本模型：`filter.mode="external"`，再配 `baseUrl/model`。
+- 外部模型的 key 支持三种写法，按优先级：
+  1. 环境变量：`filter.apiKeyEnv`，默认 `ATME_FILTER_API_KEY`
+  2. 配置内联：`filter.apiKey`（配置文件本身必须是 600）
+  3. 密钥文件：`filter.apiKeyFile`，相对路径按 config 所在目录解析（文件建议 600）
+- 不要求一定用环境变量；本地单机用 `apiKeyFile` 通常更直观。
 - 如果你想先用起来、不想单独配筛选模型：把 `filter.enabled` 设为 `false`，@ 消息仍会走 OpenCode 主模型，但周期筛选会关闭。
 - OpenCode 模式下筛选超时由 `filter.timeoutMs` 控制；超时会快速失败并保留消息待重试，不再等满整个扫描任务。
 - 你的 OpenCode 已配好，**不需要再配一遍模型**；`setup` 里的“低成本模型”是可选项。

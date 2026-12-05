@@ -631,6 +631,7 @@ export declare const AppConfigSchema: z.ZodObject<{
         keywordPrefilter: z.ZodDefault<z.ZodBoolean>;
         baseUrl: z.ZodOptional<z.ZodString>;
         apiKey: z.ZodOptional<z.ZodString>;
+        apiKeyFile: z.ZodOptional<z.ZodString>;
         apiKeyEnv: z.ZodDefault<z.ZodString>;
         model: z.ZodDefault<z.ZodString>;
         maxMessagesPerBatch: z.ZodDefault<z.ZodNumber>;
@@ -681,12 +682,14 @@ export declare const AppConfigSchema: z.ZodObject<{
         };
         baseUrl?: string | undefined;
         apiKey?: string | undefined;
+        apiKeyFile?: string | undefined;
     }, {
         mode?: "opencode" | "external" | undefined;
         enabled?: boolean | undefined;
         keywordPrefilter?: boolean | undefined;
         baseUrl?: string | undefined;
         apiKey?: string | undefined;
+        apiKeyFile?: string | undefined;
         apiKeyEnv?: string | undefined;
         model?: string | undefined;
         maxMessagesPerBatch?: number | undefined;
@@ -1302,6 +1305,7 @@ export declare const AppConfigSchema: z.ZodObject<{
         };
         baseUrl?: string | undefined;
         apiKey?: string | undefined;
+        apiKeyFile?: string | undefined;
     };
     project: {
         mode: "auto" | "explicit";
@@ -1680,6 +1684,7 @@ export declare const AppConfigSchema: z.ZodObject<{
         keywordPrefilter?: boolean | undefined;
         baseUrl?: string | undefined;
         apiKey?: string | undefined;
+        apiKeyFile?: string | undefined;
         apiKeyEnv?: string | undefined;
         model?: string | undefined;
         maxMessagesPerBatch?: number | undefined;
