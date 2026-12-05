@@ -23,6 +23,7 @@ export interface ApprovalServiceOptions {
         ok: boolean;
         messageId?: string;
     }>;
+    chatLabelFor?(chatId: string): Promise<string | undefined>;
     linkTaskMessage?(chatId: string, messageId: string, taskId: string): Promise<void>;
     approveReply(action: PlatformAction, pending: PendingCard): Promise<boolean>;
     sentReplies: SentReplyStore;
