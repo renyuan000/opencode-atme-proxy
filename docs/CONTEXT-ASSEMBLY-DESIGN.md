@@ -35,6 +35,51 @@
 
 ---
 
+## 1.1 事件单元（event unit / context block）
+
+你说的“聊天块”，正式名称是**事件单元（event unit）**，也可以叫**上下文块（context block）**。
+
+它不是“最近 N 条消息”，而是一段围绕同一件事的连续上下文，例如：
+
+```text
+事件单元 A：资产在线状态 method 字段
+事件单元 B：漏洞详情页披露时间
+事件单元 C：机器人部署 135
+事件单元 D：owner 私聊里的独立脚本请求
+```
+
+一个事件单元应包含：
+
+- `blockId`
+- `chatId / groupId`
+- `topic`
+- `participants`
+- `startAt / endAt`
+- `sourceMessageIds`
+- `summary`
+- `status`：active / paused / done / abandoned
+- `relatedBlocks`：引用、回复、跨群关联
+- `confidence / evidence`
+
+边界规则：
+
+- reply / quote / thread 是强关联，优先归入同一事件单元
+- 同一个人短时间内的补充可以作为候选
+- 话题切换、不同项目、不同任务应拆成新事件单元
+- 不能只按时间窗口硬切；语义和引用关系都要看
+- 跨群/私聊引用要建立 block 级关联，不是只带一句摘要
+- 每个事件单元有独立摘要，全局滚动摘要只是索引
+
+当前实现状态：
+
+- `burst.ts` 只对 @owner/@bot 的后续消息做局部合并
+- `chat-context` 有 `contextGroupId` 字段，但没有通用事件单元索引
+- tasks 有 `topic`，但不是聊天块
+- 私聊目前还是单个 `ownerDmAnchor`，不是多事件单元
+- 因此“私聊混合多个事情”时，上下文仍可能串台
+
+因此后续应新增 `EventUnitService`，负责切块、合并、失效和检索；不要继续用单个 anchor 或全量最近消息硬顶。
+
 ## 2. 会话不是项目边界
 
 这是必须明确的前提：
