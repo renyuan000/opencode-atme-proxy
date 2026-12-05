@@ -118,6 +118,38 @@ auxiliary         曾经的主方向/偶发方向，降权保留
 辅助方向     = 低权重背景
 ```
 
+### 2.1.1 实现状态（2026-12-05）
+
+已实现：
+
+- `GroupKnowledge` 增加 `initialDirection`、`currentDirection`、`directionHistory`、`auxiliaryDirections`
+- `GroupKnowledgeService` 从群名、显式职责、旧画像、产品候选推导初始方向
+- owner 通过 `/职责` 修改方向时，旧当前方向进入历史并降为辅助方向
+- 方向历史写入 `group-knowledge-history.jsonl`
+- 群画像提供给上下文组装、来源候选和筛选 prompt
+- `rolling-context` 独立维护最近摘要、决策、未完成事项，并注入回复、任务分析和群消息筛选
+
+尚未实现：
+
+- 没有从滚动摘要、tasks、topics 中自动识别“持续一段时间的候选方向”
+- 当前方向目前主要靠 owner 显式修改；普通聊天不会自动提升为 `currentDirection`
+- 没有自动把连续出现但未成为主方向的话题记入 `auxiliaryDirections`
+- `directionHistory` 目前缺少稳定的 `evidence` 消息 ID、置信度和衰减
+- 群名修改后不会自动重新计算 initialDirection
+- 群仍可通过 `project` / `workspace` 显式绑定项目；目前没有做到“只靠方向和上下文动态解析项目”
+- 旧 `group-context` topics 已禁用，不能作为方向变化证据
+- 没有方向冲突检测、合并策略和过期回退
+
+因此当前定位是：
+
+```text
+群名/初始方向：已实现
+当前方向：已实现“owner 显式修正”
+历史/辅助方向：已实现基础记录
+自动持续方向分析：未完成
+群不直接绑定项目：设计目标，当前仍有显式 project/workspace 绑定
+```
+
 ## 3. 主心骨
 
 只放长期稳定、不能丢的信息：
