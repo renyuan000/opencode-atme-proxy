@@ -5209,7 +5209,7 @@ function createFilterClient(options: RuntimeOptions, logger: Logger): LlmClient 
       return makeClient(unique[0], config.filter.timeoutMs, "filter");
     }
     const primaryTimeout = Math.min(config.filter.timeoutMs, 15_000);
-    const finalTimeout = Math.min(config.filter.timeoutMs, 30_000);
+    const finalTimeout = Math.min(config.filter.timeoutMs, 60_000);
     let client = makeClient(unique.at(-1), finalTimeout, "filter-final");
     for (let index = unique.length - 2; index >= 0; index -= 1) {
       const model = unique[index]!;
@@ -5219,7 +5219,7 @@ function createFilterClient(options: RuntimeOptions, logger: Logger): LlmClient 
         logger: logger.child(`filter-fallback-${index + 1}`),
         label: `filter level ${index + 1}`,
         primaryTimeoutMs: primaryTimeout,
-        fallbackTimeoutMs: 65_000,
+        fallbackTimeoutMs: 100_000,
       });
     }
     return client;
