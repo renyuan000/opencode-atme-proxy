@@ -53,6 +53,7 @@ import { OwnerTaskAdminService } from "./owner-task-admin-service.js";
 import { OwnerGroupAdminService } from "./owner-group-admin-service.js";
 import { FileDownloadService } from "./file-download-service.js";
 import { RollingContextService } from "./rolling-context-service.js";
+import { DmSummaryService } from "./dm-summary-service.js";
 import { ScopedRollingContext } from "./rolling-context.js";
 import { ProjectInstructionIndex } from "./project-instruction-index.js";
 import { ScopedMessageArchives } from "./message-archive.js";
@@ -245,6 +246,7 @@ export class ProxyRuntime {
     fileDownloadService;
     rollingContext;
     rollingService;
+    dmSummaryService;
     globalProjectsCache;
     instructionIndex;
     messageRetentionSweepAt = 0;
@@ -529,6 +531,17 @@ export class ProxyRuntime {
             llm: this.coreLlm,
             audit: this.audit,
             logger: this.logger.child("rolling-context"),
+        });
+        this.dmSummaryService = new DmSummaryService({
+            config: this.config,
+            chatContext: this.chatContext,
+            dmContext: this.dmContext,
+            sessionManager: this.sessionManager,
+            bridge: this.options.bridge,
+            resolveProject: (chatId) => this.resolveProject(chatId),
+            conversationIdFor: (platform, chatId, kind) => this.conversationIdFor(platform, chatId, kind),
+            audit: this.audit,
+            logger: this.logger.child("dm-summary"),
         });
         this.fileDownloadService = new FileDownloadService({
             config: this.config,
@@ -2924,7 +2937,7 @@ export class ProxyRuntime {
                     const ok = await this.safeReply(message, finalReply);
                     if (ok) {
                         await this.markProcessed(message);
-                        void this.updateDmSummary(message.platform, message.chat.id).catch((error) => {
+                        void this.dmSummaryService.refresh(message.platform, message.chat.id).catch((error) => {
                             this.logger.warn("dm summary update failed", {
                                 chatId: message.chat.id,
                                 error: toErrorMessage(error),
@@ -4119,78 +4132,6 @@ export class ProxyRuntime {
     }
     createGroupSession(platform, chatId, directory) {
         return this.sessionManager.createGroupSession(platform, chatId, directory, this.conversationIdFor(platform, chatId, "group"));
-    }
-    async updateDmSummary(platform, chatId) {
-        if (this.config.groupSession?.enabled === false)
-            return;
-        const every = this.config.groupSession?.summaryEveryMessages ?? 8;
-        const maxChars = this.config.groupSession?.summaryMaxChars ?? 1500;
-        const timeoutMs = this.config.groupSession?.timeoutMs ?? 30_000;
-        const key = `${platform}:${chatId}`;
-        const current = this.dmContext.get(chatId);
-        const since = current?.lastMessageAt ?? 0;
-        const messages = this.chatContext.recent(key, 50).filter((item) => item.at > since);
-        if (messages.length < every)
-            return;
-        const directory = (await this.resolveProject(chatId)).worktree;
-        const sessionId = await this.sessionManager.createGroupSession(platform, chatId, directory, this.conversationIdFor(platform, chatId, "dm"), `${this.config.opencode.sessionTitlePrefix}:dm-summary:${chatId}`);
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(new Error("dm summary timed out")), timeoutMs);
-        let raw;
-        try {
-            raw = await this.options.bridge.prompt(sessionId, {
-                directory,
-                title: `${this.config.opencode.sessionTitlePrefix}:dm-summary:${chatId}`,
-                text: [
-                    "你是 owner 私聊记录员。只维护私聊长期上下文，不回答问题、不执行操作。",
-                    "保留：owner 的偏好、已确认决策、进行中的目标、未解决问题、关键约束。",
-                    "不要记录一次性寒暄、临时闲聊、密码/密钥等敏感信息。",
-                    `合并现有上下文和新消息；去掉重复；摘要不超过 ${maxChars} 字。`,
-                    '输出严格 JSON：{summary, preferences, decisions, ongoing_goals, open_questions}。',
-                    "现有上下文：",
-                    JSON.stringify(current ?? {}),
-                    "新增消息：",
-                    ...messages.map((item) => {
-                        const attachments = (item.attachments ?? [])
-                            .map((attachment) => attachment.name ?? attachment.kind)
-                            .filter(Boolean)
-                            .join("、");
-                        return `- ${item.senderName ?? item.senderId}: ${truncateMiddle(item.text, 500)}${attachments ? ` [附件：${attachments}]` : ""}`;
-                    }),
-                ].join("\n"),
-                signal: controller.signal,
-            });
-        }
-        finally {
-            clearTimeout(timer);
-        }
-        const parsed = parseJsonLoose(raw);
-        const summary = typeof parsed?.summary === "string" ? parsed.summary.trim() : raw.trim();
-        const preferences = stringArray(parsed?.preferences);
-        const decisions = stringArray(parsed?.decisions);
-        const ongoingGoals = stringArray(parsed?.ongoing_goals);
-        const openQuestions = stringArray(parsed?.open_questions);
-        const semanticChanged = Boolean(current &&
-            (JSON.stringify(current.preferences) !== JSON.stringify(preferences) ||
-                JSON.stringify(current.decisions) !== JSON.stringify(decisions)));
-        const now = Date.now();
-        this.dmContext.set({
-            chatId,
-            summary: truncateMiddle(summary, maxChars),
-            preferences,
-            decisions,
-            ongoingGoals,
-            openQuestions,
-            lastMessageAt: messages[messages.length - 1]?.at ?? now,
-            updatedAt: now,
-            sessionEpoch: (current?.sessionEpoch ?? 1) + (semanticChanged ? 1 : 0),
-        });
-        await this.dmContext.flush();
-        await this.audit.append({
-            actor: { system: true },
-            action: "dm_summary_updated",
-            details: { chatId, messages: messages.length },
-        });
     }
     async updateGroupSummary(_platform, _chatId) { }
     async refreshInstructionIndex() {

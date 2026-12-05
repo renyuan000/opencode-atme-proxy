@@ -86,6 +86,7 @@ export declare class ProxyRuntime {
     private readonly fileDownloadService;
     private readonly rollingContext;
     private readonly rollingService;
+    private readonly dmSummaryService;
     private globalProjectsCache?;
     private readonly instructionIndex;
     private messageRetentionSweepAt;
@@ -212,7 +213,6 @@ export declare class ProxyRuntime {
     private sweepSessions;
     private rememberFromMention;
     private createGroupSession;
-    private updateDmSummary;
     private updateGroupSummary;
     private refreshInstructionIndex;
     private listOpenCodeProjects;
