@@ -148,7 +148,6 @@ export declare class ProxyRuntime {
     private fetchChatName;
     private chatLabel;
     private analyzePendingTask;
-    private analyzeAcrossGroups;
     private analyzeGroupMessages;
     private normalizeGroupQuery;
     private matchGroups;

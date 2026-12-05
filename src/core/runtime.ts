@@ -702,7 +702,6 @@ export class ProxyRuntime {
       analyzeTask: (arg) => this.analyzePendingTask(arg),
       queryGroupMessages: (arg) => this.ownerGroupAdmin.queryGroupMessages(arg),
       analyzeGroupMessages: (arg) => this.analyzeGroupMessages(arg),
-      analyzeAcrossGroups: (arg) => this.analyzeAcrossGroups(arg),
       queryMentions: (arg) => this.ownerGroupAdmin.queryMentions(arg),
       listOwnerTargets: () => this.ownerGroupAdmin.listOwnerTargets(),
       selectOwnerTarget: (arg) => this.ownerGroupAdmin.selectOwnerTarget(arg),
@@ -2212,55 +2211,6 @@ export class ProxyRuntime {
       });
     });
     return `已开始分析任务：${task.title}\n${task.id}`;
-  }
-
-  private async analyzeAcrossGroups(arg: string): Promise<string> {
-    if (!this.options.platform.capabilities().groupHistory) {
-      return "当前平台不支持群历史分析。";
-    }
-    const tokens = arg.trim().split(/\s+/).filter(Boolean);
-    const limitToken = tokens.at(-1);
-    const limit = limitToken && /^\d{1,3}$/.test(limitToken)
-      ? Math.max(1, Math.min(200, Number(limitToken)))
-      : 100;
-    const scope = (limitToken && /^\d{1,3}$/.test(limitToken) ? tokens.slice(0, -1) : tokens).join(" ").trim();
-    const enabled = this.config.platforms.feishu.groups.filter((group) => group.enabled);
-    let groups;
-    if (!scope || ["all", "全部", "所有"].includes(scope.toLowerCase())) {
-      groups = enabled;
-    } else {
-      groups = [];
-      for (const key of scope.split(/[,，]/).map((item) => item.trim()).filter(Boolean)) {
-        const exact = enabled.find((group) => group.chatId === key || group.name === key);
-        const matches = exact ? [exact] : this.matchGroups(key);
-        if (matches.length !== 1) {
-          return matches.length === 0 ? `找不到群：${key}` : `群名不唯一：${key}`;
-        }
-        groups.push(matches[0]!);
-      }
-      groups = [...new Map(groups.map((group) => [group.chatId, group])).values()];
-    }
-    if (groups.length === 0) return "没有可分析的产品群。";
-    if (groups.length > 5) return "一次最多分析 5 个群，请缩小范围。";
-    const endTime = Date.now();
-    const startTime = endTime - 7 * 24 * 3600_000;
-    const results: string[] = [];
-    for (const group of groups) {
-      try {
-        const result = await this.options.platform.listMessages({
-          chatId: group.chatId,
-          startTime,
-          endTime,
-          maxPages: 5,
-          maxMessages: limit,
-        });
-        const count = await this.scanService.runManualDigest(result.messages);
-        results.push(`${group.name ?? group.chatId}：${count} 条`);
-      } catch (error) {
-        results.push(`${group.name ?? group.chatId}：失败（${toErrorMessage(error)}）`);
-      }
-    }
-    return ["已发起跨群分析：", ...results].join("\n");
   }
 
   private async analyzeGroupMessages(arg: string): Promise<string> {
