@@ -12,6 +12,7 @@ export interface SessionCreateInput {
   parentID?: string;
   model?: { providerID: string; modelID: string };
   permission?: Array<{ permission: string; pattern: string; action: "allow" | "deny" | "ask" }>;
+  signal?: AbortSignal;
 }
 
 export interface SessionInfo {
@@ -141,7 +142,7 @@ export class HttpOpenCodeBridge implements OpenCodeBridge {
         ? { model: { id: input.model.modelID, providerID: input.model.providerID } }
         : {}),
       ...(input.permission ? { permission: input.permission } : {}),
-    });
+    }, input.signal ? { signal: input.signal } : undefined);
     if (result.error || !result.data) {
       throw new Error(`createSession failed: ${formatError(result.error)}`);
     }
@@ -334,7 +335,7 @@ export class InjectedOpenCodeBridge implements OpenCodeBridge {
         ? { model: { id: input.model.modelID, providerID: input.model.providerID } }
         : {}),
       ...(input.permission ? { permission: input.permission } : {}),
-    });
+    }, input.signal ? { signal: input.signal } : undefined);
     if (result.error || !result.data) {
       throw new Error(`createSession failed: ${formatError(result.error)}`);
     }

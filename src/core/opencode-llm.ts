@@ -29,19 +29,6 @@ export class OpenCodeLlmClient implements LlmClient {
     const title = `${this.options.titlePrefix}:filter:${Date.now()}`;
     const model = this.options.model ?? (await this.resolveModel());
     const modelLabel = model ? `${model.providerID}/${model.modelID}` : "opencode/default";
-    const sessionId = await this.options.bridge.createSession({
-      directory: this.options.directory,
-      title,
-      ...(this.options.agent ? { agent: this.options.agent } : {}),
-      ...(model ? { model } : {}),
-      permission: [
-        { permission: "edit", pattern: "*", action: "deny" },
-        { permission: "bash", pattern: "*", action: "deny" },
-        { permission: "webfetch", pattern: "*", action: "deny" },
-        { permission: "websearch", pattern: "*", action: "deny" },
-        { permission: "external_directory", pattern: "*", action: "deny" },
-      ],
-    });
     const timeoutMs = this.options.timeoutMs ?? 60_000;
     const controller = new AbortController();
     const timer = setTimeout(() => {
@@ -51,7 +38,22 @@ export class OpenCodeLlmClient implements LlmClient {
     }, timeoutMs);
     const onAbort = (): void => controller.abort(signal?.reason);
     signal?.addEventListener("abort", onAbort, { once: true });
+    let sessionId: string | undefined;
     try {
+      sessionId = await this.options.bridge.createSession({
+        directory: this.options.directory,
+        title,
+        ...(this.options.agent ? { agent: this.options.agent } : {}),
+        ...(model ? { model } : {}),
+        permission: [
+          { permission: "edit", pattern: "*", action: "deny" },
+          { permission: "bash", pattern: "*", action: "deny" },
+          { permission: "webfetch", pattern: "*", action: "deny" },
+          { permission: "websearch", pattern: "*", action: "deny" },
+          { permission: "external_directory", pattern: "*", action: "deny" },
+        ],
+        signal: controller.signal,
+      });
       const input = {
         directory: this.options.directory,
         title,
@@ -81,12 +83,14 @@ export class OpenCodeLlmClient implements LlmClient {
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
-      await this.deleteFilterSession(sessionId).catch((error) => {
-        this.logger.warn("failed to delete filter session", {
-          sessionId,
-          error: toErrorMessage(error),
+      if (sessionId) {
+        await this.deleteFilterSession(sessionId).catch((error) => {
+          this.logger.warn("failed to delete filter session", {
+            sessionId,
+            error: toErrorMessage(error),
+          });
         });
-      });
+      }
     }
   }
 

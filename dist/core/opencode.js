@@ -68,7 +68,7 @@ export class HttpOpenCodeBridge {
                 ? { model: { id: input.model.modelID, providerID: input.model.providerID } }
                 : {}),
             ...(input.permission ? { permission: input.permission } : {}),
-        });
+        }, input.signal ? { signal: input.signal } : undefined);
         if (result.error || !result.data) {
             throw new Error(`createSession failed: ${formatError(result.error)}`);
         }
@@ -250,7 +250,7 @@ export class InjectedOpenCodeBridge {
                 ? { model: { id: input.model.modelID, providerID: input.model.providerID } }
                 : {}),
             ...(input.permission ? { permission: input.permission } : {}),
-        });
+        }, input.signal ? { signal: input.signal } : undefined);
         if (result.error || !result.data) {
             throw new Error(`createSession failed: ${formatError(result.error)}`);
         }

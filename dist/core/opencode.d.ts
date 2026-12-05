@@ -15,6 +15,7 @@ export interface SessionCreateInput {
         pattern: string;
         action: "allow" | "deny" | "ask";
     }>;
+    signal?: AbortSignal;
 }
 export interface SessionInfo {
     id: string;
