@@ -74,3 +74,24 @@ This file tracks known open issues that should not be lost during refactors.
 - `.opencode/MEMORY.md` and `.opencode/memory/` are local-only and intentionally untracked.
 - API keys are not committed; real config lives outside the repository.
 - Old approval cards already sent to Feishu will not gain a source link retroactively.
+
+## P1 Filter context overhead (2026-12-05)
+
+Measured:
+
+```text
+normal OpenCode run                  ~40.5k input tokens
+filter with tools:{}                 ~35.7k input tokens
+MCP disabled, no tools:{}            ~40.5k input tokens
+```
+
+Conclusions:
+
+- MCP is not the main source of the 40k context.
+- `tools:{}` removes tool schemas and is worth keeping for the filter.
+- The remaining baseline is OpenCode system/agent context.
+- Truly removing it requires a persistent filter session or a direct
+  OpenAI-compatible provider call.
+- Direct provider mode already exists as `filter.mode=external`, but needs an
+  explicit baseUrl/model/apiKeyEnv; provider credentials must not be copied into
+  the repository.

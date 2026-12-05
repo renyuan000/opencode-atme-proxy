@@ -42,6 +42,7 @@ export declare class ScanService {
     private readonly filterFailureNotifiedAt;
     private failedBatchesLoaded;
     private attentionBatchesLoaded;
+    private readonly ownerDigest;
     constructor(options: ScanServiceOptions);
     private groupLabel;
     private loadAttentionBatches;
@@ -62,9 +63,6 @@ export declare class ScanService {
     private handlePolledBatchJob;
     runManualDigest(messages: IncomingMessage[], signal?: AbortSignal): Promise<number>;
     private digestWithoutFilter;
-    private sendOwnerDigest;
-    private chatLink;
-    private resolveMessageLink;
     private resolveSenderLabel;
     private isImageOnly;
     private rememberImageContext;
