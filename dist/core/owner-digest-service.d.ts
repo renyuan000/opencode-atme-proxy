@@ -12,6 +12,7 @@ export interface OwnerDigestServiceOptions {
 }
 export declare class OwnerDigestService {
     private readonly options;
+    private readonly pendingUncertain;
     constructor(options: OwnerDigestServiceOptions);
     send(messages: IncomingMessage[], items: Classification[], options?: {
         force?: boolean;
