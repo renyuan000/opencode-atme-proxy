@@ -64,7 +64,8 @@ This file tracks known open issues that should not be lost during refactors.
 - `runtime.ts` is still the largest file (about 5.1k lines).
 - Remaining useful boundary: session/OpenCode and project resolution.
 - Do not split mention/scan hot paths without a clear ownership boundary and tests.
-- Event units are not implemented; see `docs/CONTEXT-ASSEMBLY-DESIGN.md`.
+- Event units are intentionally not a mandatory persistence layer; prefer on-demand reconstruction. See `docs/CONTEXT-ASSEMBLY-DESIGN.md`.
+- Raw-message retention is independent; this deployment has `messageRetention.enabled=false`.
 
 ## P2 Operations / E2E
 
