@@ -1,16 +1,21 @@
 import { formatLocalTime, truncate } from "./util.js";
 export class OwnerDigestService {
     options;
+    pendingUncertain = new Map();
     constructor(options) {
         this.options = options;
     }
     async send(messages, items, options = {}) {
-        const byId = new Map(items.map((item) => [item.messageId, item]));
+        const firstMessage = messages[0];
+        const chatId = firstMessage?.chat.id ?? "unknown";
+        const pending = this.pendingUncertain.get(chatId);
+        const byId = new Map([...(pending?.items ?? []), ...items].map((item) => [item.messageId, item]));
         const ownerId = this.options.ownerOpenId();
         const minAttentionConfidence = this.options.minAttentionConfidence ?? 0.7;
         const lines = [];
         const related = [];
         const attention = [];
+        const uncertain = [];
         for (const message of messages) {
             const item = byId.get(message.messageId);
             const external = item?.ownership === "external" && (item.ownershipConfidence ?? 0) >= 0.6;
@@ -20,20 +25,43 @@ export class OwnerDigestService {
             const mentionedOwner = ownerId
                 ? message.mentions.some((mention) => mention.id === ownerId)
                 : false;
-            if (mentionedOwner ||
-                (item.ownerAttention === true && item.confidence >= minAttentionConfidence) ||
-                (item.ownerUncertain === true && item.confidence >= 0.5)) {
+            if (mentionedOwner || (item.ownerAttention === true && item.confidence >= minAttentionConfidence)) {
                 attention.push(message);
             }
+            else if (item.ownerUncertain === true && item.confidence >= 0.5) {
+                uncertain.push(message);
+            }
         }
-        const highlighted = options.force
-            ? related.length > 0
+        const uncertainCount = uncertain.length + (pending?.messages.length ?? 0);
+        let highlighted;
+        if (options.force) {
+            highlighted = related.length > 0
                 ? related
                 : items.length === 0
                     ? messages.slice(0, 5)
-                    : []
-            : attention;
-        if (!options.force && highlighted.length === 0)
+                    : [];
+            this.pendingUncertain.delete(chatId);
+        }
+        else if (attention.length > 0 || pending) {
+            highlighted = [
+                ...new Map([...(pending?.messages ?? []), ...attention, ...uncertain].map((message) => [
+                    message.messageId,
+                    message,
+                ])).values(),
+            ].slice(0, 8);
+            this.pendingUncertain.delete(chatId);
+        }
+        else if (uncertain.length > 0) {
+            this.pendingUncertain.set(chatId, {
+                messages: uncertain,
+                items: uncertain.map((message) => byId.get(message.messageId)).filter(Boolean),
+            });
+            return;
+        }
+        else {
+            return;
+        }
+        if (highlighted.length === 0)
             return;
         const senderNames = new Map();
         await Promise.all(highlighted.slice(0, 8).map(async (message) => {
@@ -55,7 +83,7 @@ export class OwnerDigestService {
             ? related.length > 0
                 ? `与你相关 ${related.length} 条，共 ${messages.length} 条`
                 : `本轮 ${messages.length} 条，未识别出与本群职责强相关的消息`
-            : `需关注 ${attention.length} 条，共 ${messages.length} 条`;
+            : `需关注 ${attention.length} 条，待判断 ${uncertainCount} 条，共 ${messages.length} 条`;
         const first = messages[0];
         const group = first
             ? await this.options.groupLabel(first.chat.id, first.chat.name)
