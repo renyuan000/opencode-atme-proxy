@@ -3246,6 +3246,15 @@ export class ProxyRuntime {
     if (!chatId || chatId === "dm") return "";
     const group = this.config.platforms.feishu.groups.find((item) => item.chatId === chatId);
     const profile = this.groupKnowledge.get(chatId);
+    const projects = [
+      ...new Set([
+        ...(group?.project?.primary ?? []),
+        ...(group?.project?.core ?? []),
+        ...(group?.project?.reference ?? []),
+        ...(group?.project?.secondary ?? []),
+        ...(group?.workspace?.projects ?? []).map((item) => item.name),
+      ]),
+    ];
     const summary = this.contextService.summaryText("feishu", chatId);
     const recent = this.chatContext
       .recent(`feishu:${chatId}`, 10, message.messageId)
@@ -3259,6 +3268,7 @@ export class ProxyRuntime {
       `群ID：${chatId}`,
       ...(profile?.initialDirection ? [`初始方向：${profile.initialDirection}`] : []),
       ...(profile?.currentDirection ? [`当前方向：${profile.currentDirection}`] : []),
+      ...(projects.length > 0 ? [`项目：${projects.join("、")}`] : []),
       ...(profile?.auxiliaryDirections?.length
         ? [`辅助方向：${profile.auxiliaryDirections.slice(0, 6).join("、")}`]
         : []),

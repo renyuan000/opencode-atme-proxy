@@ -192,6 +192,15 @@ export class ContextService {
         .map((group) => {
           const profile = this.options.groupProfileFor?.(group.chatId);
           const direction = profile?.currentDirection || profile?.initialDirection || profile?.product;
+          const projects = [
+            ...new Set([
+              ...(group.project?.primary ?? []),
+              ...(group.project?.core ?? []),
+              ...(group.project?.reference ?? []),
+              ...(group.project?.secondary ?? []),
+              ...(group.workspace?.projects ?? []).map((item) => item.name),
+            ]),
+          ];
           const members = (this.options.membersFor?.(group.chatId) ?? [])
             .map((member) => {
               const name = member.groupName ?? member.names?.at(-1);
@@ -205,7 +214,7 @@ export class ContextService {
             })
             .filter(Boolean)
             .slice(0, 8);
-          return `- ${group.name ?? group.chatId}（${group.chatId}）${direction ? `：${direction}` : ""}${members.length > 0 ? `；成员：${members.join("、")}` : ""}`;
+          return `- ${group.name ?? group.chatId}（${group.chatId}）${direction ? `：${direction}` : ""}${projects.length > 0 ? `；项目：${projects.join("、")}` : ""}${members.length > 0 ? `；成员：${members.join("、")}` : ""}`;
         });
       if (groups.length > 0) {
         blocks.push(["可用产品群（含成员称呼）：", ...groups].join("\n"));
