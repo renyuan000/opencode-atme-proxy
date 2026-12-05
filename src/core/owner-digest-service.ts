@@ -7,6 +7,7 @@ export interface OwnerDigestServiceOptions {
   sendOwnerNotification?(view: NotificationView): Promise<boolean>;
   sendToOwner(text: string): Promise<boolean>;
   ownerOpenId(): string | undefined;
+  minAttentionConfidence?: number;
   groupLabel(chatId: string, fallback?: string): Promise<string>;
   resolveSenderLabel(message: IncomingMessage): Promise<string>;
   rememberAttention(message: IncomingMessage, classification: Classification): Promise<string>;
@@ -22,6 +23,7 @@ export class OwnerDigestService {
   ): Promise<void> {
     const byId = new Map(items.map((item) => [item.messageId, item]));
     const ownerId = this.options.ownerOpenId();
+    const minAttentionConfidence = this.options.minAttentionConfidence ?? 0.7;
     const lines: string[] = [];
     const related: IncomingMessage[] = [];
     const attention: IncomingMessage[] = [];
@@ -34,7 +36,10 @@ export class OwnerDigestService {
       const mentionedOwner = ownerId
         ? message.mentions.some((mention) => mention.id === ownerId)
         : false;
-      if (mentionedOwner || item.ownerAttention === true) {
+      if (
+        mentionedOwner ||
+        (item.ownerAttention === true && item.confidence >= minAttentionConfidence)
+      ) {
         attention.push(message);
       }
     }
@@ -58,9 +63,10 @@ export class OwnerDigestService {
       const time = formatLocalTime(message.createdAt);
       const reason = item?.reason ? `｜判断：${truncate(item.reason, 80)}` : "";
       const action = item?.actionability ? `｜类型：${item.actionability}` : "";
+      const confidence = item?.confidence !== undefined ? `｜置信度：${Math.round(item.confidence * 100)}%` : "";
       lines.push(
         [
-          `• ${time} ${sender}${action}${reason}`,
+          `• ${time} ${sender}${action}${confidence}${reason}`,
           `  > ${truncate(message.text.replace(/\s+/g, " "), 160)}`,
         ].join("\n"),
       );
@@ -95,11 +101,27 @@ export class OwnerDigestService {
         const item = byId.get(message.messageId);
         const link = messageLinks[index];
         const attentionId = attentionIds[index];
+        const confidence = item?.confidence !== undefined ? `${Math.round(item.confidence * 100)}%` : "未知";
+        const decision = item?.ownerAction
+          ? "需要你执行/决策"
+          : item?.ownerAttention
+            ? "需要你关注"
+            : "仅作参考";
         return {
           title: `${formatLocalTime(message.createdAt)} ${senderNames.get(message.messageId) ?? "成员"}`,
-          ...(item?.actionability ? { meta: item.actionability } : {}),
+          ...(item?.actionability ? { meta: `${item.actionability} · ${confidence}` } : {}),
           quote: truncate(message.text.replace(/\s+/g, " "), 160),
-          ...(item?.reason ? { detail: `判断：${truncate(item.reason, 80)}` } : {}),
+          ...(item?.reason
+            ? {
+                detail: [
+                  `判断依据：${truncate(item.reason, 160)}`,
+                  `判断点：${decision}；置信度 ${confidence}`,
+                  ...(item.confidence < 0.7
+                    ? ["参考要点：模型不确定，以上仅作为待判断信息。"]
+                    : []),
+                ].join("\n"),
+              }
+            : {}),
           ...(link ? { link: { label: "查看原消息", url: link } } : {}),
           ...(attentionId
             ? {

@@ -15,6 +15,7 @@ export class ScanService {
         this.ownerDigest = new OwnerDigestService({
             platform: options.platform,
             ownerOpenId: options.ownerOpenId,
+            minAttentionConfidence: options.config.filter.minReviewConfidence,
             ...(options.sendOwnerNotification ? { sendOwnerNotification: options.sendOwnerNotification } : {}),
             sendToOwner: options.sendToOwner,
             groupLabel: (chatId, fallback) => this.groupLabel(chatId, fallback),

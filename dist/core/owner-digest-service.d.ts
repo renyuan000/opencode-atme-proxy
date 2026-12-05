@@ -5,6 +5,7 @@ export interface OwnerDigestServiceOptions {
     sendOwnerNotification?(view: NotificationView): Promise<boolean>;
     sendToOwner(text: string): Promise<boolean>;
     ownerOpenId(): string | undefined;
+    minAttentionConfidence?: number;
     groupLabel(chatId: string, fallback?: string): Promise<string>;
     resolveSenderLabel(message: IncomingMessage): Promise<string>;
     rememberAttention(message: IncomingMessage, classification: Classification): Promise<string>;
