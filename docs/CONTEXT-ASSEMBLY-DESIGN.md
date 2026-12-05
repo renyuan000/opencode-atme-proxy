@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 |---|---|
 | 日期 | 2026-12-03 |
-| 状态 | 方案定稿，待实现 |
+| 状态 | 分层框架已实现；事件单元/自动方向/精确定价仍待实现 |
 | 关联 | `docs/MESSAGE-STORAGE-DESIGN.md`、`docs/ARCHITECTURE.md` |
 
 > 目标：让机器人既知道“群是干什么的、人是谁”，也知道“最近发生了什么、眼下在问什么”，同时避免把几万字聊天硬塞进 prompt。
@@ -500,6 +500,28 @@ context 层                每轮临时组装
 ---
 
 ## 15. 实施记录
+
+### 2026-12-05 当前状态
+
+已落地：
+
+- 滚动摘要 `rolling-context.json`：按新消息触发，回复/任务分析/群筛选共用
+- owner 私聊关联群上下文注入：群名、群 ID、初始/当前/辅助方向、最近方向变化、摘要、最近消息
+- 任务分析和 owner DM 都补充来源群、群 ID、原消息时间、原消息链接
+- 任务需要补充/失败/审批超时通知带来源关联信息
+- 自动群消息摘要只推送 owner mention 或高置信度 `ownerAttention`；普通 relevant/fyi/question 不私聊
+- 群消息摘要显示判断依据、判断点、置信度；低置信度标记为参考要点
+- 筛选 OpenCode session 创建纳入超时；筛选 prompt 禁用 tools 以降低 schema 开销
+- 撤回消息会清理 chatContext、archive、quote 快照、evidence、task 引用
+
+仍未落地：
+
+- 事件单元（event unit / context block）持久化索引
+- 私聊多 anchor / 多事件单元路由
+- 群方向自动持续分析、证据、置信度、衰减
+- 事件单元级摘要与跨群 block 关联
+- 精确 token 预算
+- i18n 全量外置
 
 ### 2026-12-03
 

@@ -11,17 +11,19 @@ This file tracks known open issues that should not be lost during refactors.
 - Current chain:
   `opencode/deepseek-v4.1-flash-free` -> `opencode-go/deepseek-v4.1-flash` -> `big-model/deepseek-v4.1-flash-1017`
 - Observed on 2026-12-05:
-  - free and paid levels timed out at 15s
-  - final big-model timed out at 30s in an earlier setting
+  - free and paid levels still time out at 15s intermittently
+  - filters eventually complete through the final fallback
   - one 17-message poll reached the 120s job timeout before retry
 - Current mitigation:
   - primary levels: 15s
   - final level: 60s
   - chain cap: 100s
+  - session creation is now inside the timeout and accepts abort
+  - filter prompts use `tools:{}` (about 35.7k vs 40.6k input)
 - Still needed:
-  - observe a full real poll cycle
-  - decide whether filter prompt size (~44k-52k tokens) is too large for free models
-  - consider circuit-breaker / smaller batch / cheaper prompt before increasing timeout further
+  - persistent filter session or direct provider API
+  - smaller filter prompt / batching
+  - avoid concurrent free-provider calls with member/summary jobs
 
 ### Rolling summary refresh
 
@@ -59,13 +61,10 @@ This file tracks known open issues that should not be lost during refactors.
 
 ## P2 Code structure
 
-- `runtime.ts` is still the largest file (about 5.2k lines).
-- Remaining candidates:
-  - session/OpenCode flow
-  - mention/scan flow
-  - rolling summary service
-  - DM context flow
-- Do not split hot paths without a clear ownership boundary and tests.
+- `runtime.ts` is still the largest file (about 5.1k lines).
+- Remaining useful boundary: session/OpenCode and project resolution.
+- Do not split mention/scan hot paths without a clear ownership boundary and tests.
+- Event units are not implemented; see `docs/CONTEXT-ASSEMBLY-DESIGN.md`.
 
 ## P2 Operations / E2E
 
