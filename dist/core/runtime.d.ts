@@ -170,6 +170,7 @@ export declare class ProxyRuntime {
     private handleReplyApprovalSupplement;
     private withPermissionGuidance;
     private dmGroupContextBlock;
+    private appendOwnerDmContext;
     private handleDirectMessage;
     private recentKey;
     private rememberRecent;
