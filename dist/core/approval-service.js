@@ -1,5 +1,5 @@
 import { assertTransition, canTransition } from "./task-state.js";
-import { sha256, toErrorMessage } from "./util.js";
+import { formatLocalTime, sha256, toErrorMessage } from "./util.js";
 export class ApprovalService {
     options;
     constructor(options) {
@@ -27,19 +27,36 @@ export class ApprovalService {
                 details: { planHash: card.planHash },
             });
             if (task && this.options.sendOwnerNotification) {
-                const group = task.chatName?.trim() || "群";
+                const configuredName = this.options.config.platforms.feishu.groups.find((group) => group.chatId === task.chatId)?.name;
+                const group = task.chatName?.trim() ||
+                    configuredName ||
+                    (await this.options.chatLabelFor?.(task.chatId).catch(() => undefined)) ||
+                    "群";
+                const sourceAt = formatLocalTime(task.sourceAt ?? task.createdAt);
+                const sourceLink = task.messageLink ??
+                    (task.messageIds[0]
+                        ? (await this.options.platform.fetchMessage?.(task.messageIds[0]).catch(() => undefined))
+                            ?.messageLink
+                        : undefined) ??
+                    `https://applink.feishu.cn/client/chat/open?openChatId=${encodeURIComponent(task.chatId)}`;
                 try {
                     const view = {
                         title: `审批超时 · ${group}`,
-                        headerMeta: { right: task.state },
+                        headerMeta: { left: sourceAt, right: task.state },
                         sections: [
                             {
                                 title: task.title,
                                 meta: task.state,
-                                detail: "审批卡已过期，不会执行；可重新分析、归档或删除。",
-                                ...(task.messageLink
-                                    ? { link: { label: "查看原消息", url: task.messageLink } }
-                                    : {}),
+                                detail: [
+                                    `来源群：${group}（${task.chatId}）`,
+                                    `任务创建时间：${sourceAt}`,
+                                    ...(task.approvalMessageId ? [`原审批消息：${task.approvalMessageId}`] : []),
+                                    "审批卡已过期，不会执行；可重新分析、归档或删除。",
+                                ].join("\n"),
+                                link: {
+                                    label: task.messageLink ? "查看原消息" : "打开群聊",
+                                    url: sourceLink,
+                                },
                             },
                         ],
                         footer: `任务ID：${task.id}`,

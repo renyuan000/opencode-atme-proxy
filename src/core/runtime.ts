@@ -496,6 +496,7 @@ export class ProxyRuntime {
       sendToApprover: (text) => this.sendToApprover(text),
       sendOwnerNotification: (view) => this.sendOwnerNotification(view),
       sendOwnerNotificationResult: (view) => this.sendOwnerNotificationResult(view),
+      chatLabelFor: (chatId) => this.notificationService.fetchChatName(chatId),
       linkTaskMessage: (chatId, messageId, taskId) => this.taskLinks.linkMessage(chatId, messageId, taskId),
       approveReply: (action, pending) => this.approveReply(action, pending),
       sentReplies: this.sentReplies as unknown as SentReplyStore,
