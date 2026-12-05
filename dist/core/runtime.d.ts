@@ -91,9 +91,6 @@ export declare class ProxyRuntime {
     private readonly messageArchives;
     private readonly dmContext;
     private readonly jobsByGroup;
-    private readonly groupLocks;
-    private readonly groupSessionTurns;
-    private readonly groupSummaryFailureUntil;
     private readonly blockedDirectAlerts;
     private readonly messageControllers;
     private readonly mentionDecisions;
@@ -227,8 +224,6 @@ export declare class ProxyRuntime {
     private createGroupSession;
     private updateDmSummary;
     private updateGroupSummary;
-    private doUpdateGroupSummary;
-    private maybeCompactGroupSession;
     private refreshInstructionIndex;
     private listOpenCodeProjects;
     private isDirectChat;
