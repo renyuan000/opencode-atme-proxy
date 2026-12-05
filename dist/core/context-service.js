@@ -423,12 +423,12 @@ export class ContextService {
                 : chatContext.find(chatKey, task.messageIds ?? [])
             : [];
         const archivedRecent = archive && config.context.enabled && config.context.includeInAnalysis
-            ? archive.recent(task.chatId, 30)
+            ? archive.recent(task.chatId, 60)
             : [];
         const recent = config.context.enabled && config.context.includeInAnalysis
             ? archivedRecent.length > 0
                 ? archivedRecent
-                : chatContext.recent(chatKey, 30)
+                : chatContext.recent(chatKey, 60)
             : [];
         const replyChain = archive && task.messageIds[0]
             ? archive.replyChain(task.chatId, task.messageIds[0], 5)

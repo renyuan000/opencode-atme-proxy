@@ -466,18 +466,26 @@ export class TaskService {
         const group = input.task.chatName?.trim() ||
             (await this.options.chatLabelFor?.(input.task.chatId))?.trim() ||
             "群";
+        const sourceAt = formatLocalTime(input.task.sourceAt ?? input.task.createdAt);
+        const sourceLink = input.task.messageLink ??
+            `https://applink.feishu.cn/client/chat/open?openChatId=${encodeURIComponent(input.task.chatId)}`;
+        const association = [
+            `来源群：${group}（${input.task.chatId}）`,
+            `原消息时间：${sourceAt}`,
+        ].join("\n");
         if (this.options.sendOwnerNotification || this.options.sendOwnerNotificationResult) {
             const view = {
                 title: `${input.title} · ${group}`,
-                headerMeta: { right: input.task.state },
+                headerMeta: { left: sourceAt, right: input.task.state },
                 sections: [
                     {
                         title: input.task.title,
                         meta: input.task.state,
-                        detail: input.detail,
-                        ...(input.task.messageLink
-                            ? { link: { label: "查看原消息", url: input.task.messageLink } }
-                            : {}),
+                        detail: `${association}\n${input.detail}`,
+                        link: {
+                            label: input.task.messageLink ? "查看原消息" : "打开群聊",
+                            url: sourceLink,
+                        },
                     },
                 ],
                 footer: `${input.footer}\n任务ID：${input.task.id}`,
@@ -503,6 +511,7 @@ export class TaskService {
         }
         await this.options.sendToApprover([
             `${input.title}：${input.task.title}`,
+            association,
             input.detail,
             input.footer,
             `任务ID：${input.task.id}`,
